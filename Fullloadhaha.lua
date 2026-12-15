@@ -1,4 +1,4 @@
--- STAR HUB | Fixed Combat, 3D Skin, Verified Kill VFX, Server CursedChain Finisher & Zero Kill-Border
+-- STAR HUB | Fixed Combat, 3D Skin, Verified Kill VFX, 3-Kill Streak & Server CursedChain Finisher
 
 local Svc = {
 	Players = game:GetService("Players"),
@@ -38,7 +38,7 @@ local Ext = {
 }
 
 -- ============================================================================
--- 0.0 Saimai ClientGuard Bypass (ปรับจังหวะลดภาระ CPU ไม่ให้แลค)
+-- 0.0 Saimai ClientGuard Bypass
 -- ============================================================================
 do
 	local PulseRemote = Svc.ReplicatedStorage:FindFirstChild("SaimaiIntegrityPulse")
@@ -176,7 +176,7 @@ do
 end
 
 -- ============================================================================
--- 0. ตั้งค่าโหมดต่อสู้, Knife Takedown & เอฟเฟกต์
+-- 0. ตั้งค่าโหมดต่อสู้, Knife Takedown & เอฟเฟกต์โซ่ (รองรับคิล 3 ตัว + ออกทุกคิล)
 -- ============================================================================
 local BatCombatConfig = {
 	HitboxMultiplier = 1.85,
@@ -214,7 +214,9 @@ local DeathHitVfxConfig = {
 	UseHitVfxOnDeath = false,
 	DisableHitVfxOnAlive = false,
 	KeepKillFinisher = true,
-	ForceServerChainFinisher = true, -- บังคับใช้เอฟเฟกต์โซ่ CursedChainFinisher ของเซิร์ฟทุกครั้งที่สังหารได้ (แม้ใช้สกิน Default)
+	ForceServerChainFinisher = true, -- บังคับเล่นโซ่ CursedChainFinisher
+	ChainTriggerMode = "every",      -- "every" = ออกทุกคิล (รวมถึงตัวที่ 3) | "3kill" = ออกเฉพาะตอนคิลครบ 3 ตัว
+	RequiredKillsForChain = 3,
 }
 
 local State = {
@@ -229,6 +231,8 @@ local State = {
 	LastTakedownTime = 0,
 	ComboCount = 0,
 	LastComboTime = 0,
+	KillStreakCount = 0,
+	LastKillStreakTime = 0,
 	EquippedSkins = { bat = "default", knife = "default" },
 	FlipState = { bat = false, knife = false },
 	ScaleMultiplier = { bat = 1.0, knife = 1.0 },
@@ -685,7 +689,7 @@ for _, m in ipairs(Mods.ExtraFinisherModules) do
 end
 
 -- ============================================================================
--- 2. บล็อกเอฟเฟกต์กรอบจอ / ขอบมืด / จอแฟลช / Blur (ดักทั้งชื่อ + ขนาดเต็มจอช่วงคิล)
+-- 2. บล็อกเอฟเฟกต์กรอบจอ / ขอบมืด / จอแฟลช / Blur
 -- ============================================================================
 local LastBorderClearTick = 0
 
@@ -1886,9 +1890,9 @@ VfxSys.wrapModuleFunctions(Mods.HakuroModules.Combo, "impact", Helper.isHakuroSk
 VfxSys.wrapModuleFunctions(Mods.HakuroModules.WeaponAudio, "audio", Helper.isHakuroSkin, "swing")
 VfxSys.wrapModuleFunctions(Mods.HakuroModules.CombatAudio, "audio", Helper.isHakuroSkin, "hit")
 VfxSys.wrapModuleFunctions(Mods.HakuroModules.KillAudio, "audio", Helper.isHakuroSkin, "kill")
-VfxSys.wrapModuleFunctions(Mods.FinisherPlayer, "finisher", Helper.isChainFinisherSkin, "kill")
+VfxSys.wrapModuleFunctions(Mods.FinisherPlayer, "finisher", nil, "kill")
 for _, m in ipairs(Mods.ExtraFinisherModules) do
-	VfxSys.wrapModuleFunctions(m, "finisher", Helper.isChainFinisherSkin, "kill")
+	VfxSys.wrapModuleFunctions(m, "finisher", nil, "kill")
 end
 
 -- ============================================================================
@@ -1985,7 +1989,7 @@ function VfxSys.invokeModuleByRole(mod, roleKeywords, ...)
 	return called
 end
 
--- ฟังก์ชันดึงโมดูล CursedChainFinisher ของเซิร์ฟเวอร์มาเล่นโดยตรง (โซ่ 4 เส้น + โดมแดง/ม่วง + พันตัว + ระเบิด + เสียง)
+-- ฟังก์ชันดึงโมดูล CursedChainFinisher ของเซิร์ฟเวอร์มาเล่น (ลองยิงทุก Signature ที่เป็นไปได้)
 function VfxSys.triggerServerChainFinisher(victimChar, pos, explicitSkinId)
 	if not Mods.FinisherPlayer then return false end
 	if not victimChar or not victimChar.Parent then return false end
@@ -1998,7 +2002,7 @@ function VfxSys.triggerServerChainFinisher(victimChar, pos, explicitSkinId)
 	if not hrp then return false end
 
 	local now = os.clock()
-	if Cache.ChainFinisherCooldown[victimChar] and (now - Cache.ChainFinisherCooldown[victimChar]) < 2.8 then
+	if Cache.ChainFinisherCooldown[victimChar] and (now - Cache.ChainFinisherCooldown[victimChar]) < 1.2 then
 		return true
 	end
 	Cache.ChainFinisherCooldown[victimChar] = now
@@ -2008,18 +2012,17 @@ function VfxSys.triggerServerChainFinisher(victimChar, pos, explicitSkinId)
 	local targetPos = pos or hrp.Position
 	local wType = Helper.getActiveWeaponType()
 	local equippedSid = State.EquippedSkins[wType]
-	-- ถ้าไม่ได้เลือกสกินหรือเป็น default จะใช้โซ่สีแดงต้นฉบับของเซิร์ฟ ("default") เหมือนในภาพ
 	local selectedSkin = explicitSkinId or ((equippedSid == "shadowchain") and "shadowchain" or "default")
 	local char = LocalPlayer.Character
 	local victimPlayer = Svc.Players:GetPlayerFromCharacter(victimChar)
 
 	local payload = {
-		-- ฟิลด์มาตรฐานของ CursedChainFinisher
 		victimChar = victimChar,
 		attackerChar = char,
 		skinId = selectedSkin,
 		config = Mods.FinisherConfig,
-		-- ฟิลด์สำรองเผื่อโมดูลเช็กชื่ออื่น
+		streak = math.max(3, State.KillStreakCount),
+		kills = math.max(3, State.KillStreakCount),
 		attacker = char,
 		attackerModel = char,
 		attackerPlayer = LocalPlayer,
@@ -2048,14 +2051,39 @@ function VfxSys.triggerServerChainFinisher(victimChar, pos, explicitSkinId)
 
 	local played = false
 	State.InternalVfxDepth += 1
-	if type(Mods.FinisherPlayer.play) == "function" then
-		played = pcall(Mods.FinisherPlayer.play, payload) or played
-	else
-		played = VfxSys.invokeModuleByRole(Mods.FinisherPlayer, { "play", "start", "trigger", "spawn" }, payload) or played
+
+	local function tryPlayTarget(mod)
+		if type(mod) ~= "table" then return false end
+		local success = false
+		if type(mod.play) == "function" then
+			-- 1. ลองส่งแบบ Table Payload (มาตรฐานของ CursedChainFinisher)
+			if pcall(mod.play, payload) then
+				success = true
+			-- 2. ลองส่งแบบ (victimChar, attackerChar, skinId) เผื่อเป็นฟังก์ชันรับอาร์กิวเมนต์ตรง
+			elseif pcall(mod.play, victimChar, char, selectedSkin) then
+				success = true
+			-- 3. ลองส่งแบบ (targetPos, skinId, victimChar)
+			elseif pcall(mod.play, targetPos, selectedSkin, victimChar) then
+				success = true
+			end
+		end
+		if not success then
+			success = VfxSys.invokeModuleByRole(mod, { "play", "start", "trigger", "spawn" }, payload)
+				or VfxSys.invokeModuleByRole(mod, { "play", "start", "trigger", "spawn" }, victimChar, char, selectedSkin)
+		end
+		return success
 	end
+
+	played = tryPlayTarget(Mods.FinisherPlayer) or played
 	for _, m in ipairs(Mods.ExtraFinisherModules) do
-		played = VfxSys.invokeModuleByRole(m, { "play", "start", "trigger", "spawn" }, payload) or played
+		played = tryPlayTarget(m) or played
 	end
+
+	-- แถม: สั่งยิง FinisherEvent ฝั่ง Client (ถ้ามี Connection รอรับอยู่) เพื่อให้ติดชัวร์
+	if Mods.FinisherEvent and Ext.firesignal then
+		pcall(Ext.firesignal, Mods.FinisherEvent.OnClientEvent, "play", payload)
+	end
+
 	State.InternalVfxDepth -= 1
 
 	BorderSys.clearKillScreenEffects(true)
@@ -2302,20 +2330,32 @@ function VfxSys.triggerHitVFX(pos, wType, victimChar)
 	VfxSys.playHitVFXCore(pos, wType, victimChar)
 end
 
--- ระบบเอฟเฟกต์หลังสังหาร: เล่นเอฟเฟกต์โซ่ของเซิร์ฟ (CursedChainFinisher) + เอฟเฟกต์สกิน
+-- ระบบเอฟเฟกต์หลังสังหาร: นับคิลสะสม + เล่นเอฟเฟกต์โซ่ของเซิร์ฟ (CursedChainFinisher)
 function VfxSys.triggerKillVFX(pos, wType, victimChar)
 	if typeof(pos) ~= "Vector3" then return end
 	if victimChar and victimChar == LocalPlayer.Character then return end
 
 	local now = os.clock()
 	if victimChar then
-		if Cache.KillVfxCooldown[victimChar] and (now - Cache.KillVfxCooldown[victimChar]) < 2.8 then return end
+		if Cache.KillVfxCooldown[victimChar] and (now - Cache.KillVfxCooldown[victimChar]) < 1.2 then return end
 		local hum = victimChar:FindFirstChildOfClass("Humanoid")
-		if hum and Cache.KillVfxCooldown[hum] and (now - Cache.KillVfxCooldown[hum]) < 2.8 then return end
+		if hum and Cache.KillVfxCooldown[hum] and (now - Cache.KillVfxCooldown[hum]) < 1.2 then return end
 		Cache.KillVfxCooldown[victimChar] = now
 		if hum then Cache.KillVfxCooldown[hum] = now end
 		Cache.PendingDeathRecords[victimChar] = nil
 	end
+
+	-- นับจำนวนคิลต่อเนื่อง (Kill Streak)
+	if (now - State.LastKillStreakTime) <= 25.0 then
+		State.KillStreakCount += 1
+	else
+		State.KillStreakCount = 1
+	end
+	State.LastKillStreakTime = now
+	pcall(function()
+		LocalPlayer:SetAttribute("KillStreak", State.KillStreakCount)
+		LocalPlayer:SetAttribute("Kills", State.KillStreakCount)
+	end)
 
 	if KnifeTakedownConfig.Enabled and KnifeTakedownConfig.TriggerOnKill then
 		local activeW = wType or Helper.getHeldWeaponType() or State.LastSwingWeapon
@@ -2331,9 +2371,18 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 	State.LastKillVfxTime = now
 	BorderSys.clearKillScreenEffects(true)
 
-	-- เรียกใช้เอฟเฟกต์โซ่ CursedChainFinisher ของเซิร์ฟเวอร์ทันที (ทำงานทั้งสกิน default และสกินโซ่)
+	-- เช็กเงื่อนไขการออกเอฟเฟกต์โซ่ CursedChainFinisher (ออกทุกคิล หรือ ออกตอนคิลครบ 3 ตัว)
+	local shouldPlayChain = false
+	if DeathHitVfxConfig.ForceServerChainFinisher or Helper.isChainFinisherSkin(skinId, hitFx) then
+		if DeathHitVfxConfig.ChainTriggerMode == "3kill" then
+			shouldPlayChain = (State.KillStreakCount >= (DeathHitVfxConfig.RequiredKillsForChain or 3))
+		else
+			shouldPlayChain = true
+		end
+	end
+
 	local chainPlayed = false
-	if (DeathHitVfxConfig.ForceServerChainFinisher or Helper.isChainFinisherSkin(skinId, hitFx)) and victimChar then
+	if shouldPlayChain and victimChar then
 		local chainSkin = (skinId == "shadowchain") and "shadowchain" or "default"
 		chainPlayed = VfxSys.triggerServerChainFinisher(victimChar, pos, chainSkin)
 	end
@@ -2415,7 +2464,7 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 end
 
 -- ============================================================================
--- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม (คำนวณระยะตรง ไม่สร้าง Part ใหม่ลดแลค)
+-- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม
 -- ============================================================================
 local Swing = {
 	Active = false,
@@ -2850,9 +2899,6 @@ function NetSys.hookFinisherEvent(remote)
 							local wType = Helper.getActiveWeaponType()
 							local sid = State.EquippedSkins[wType] or "default"
 							local hitFx = Helper.getEquippedHitFx(wType)
-							if not DeathHitVfxConfig.ForceServerChainFinisher and sid ~= "default" and not Helper.isChainFinisherSkin(sid, hitFx) then
-								return nil
-							end
 							Cache.NativeFiredStamp.finisher = os.clock()
 							State.LastKillVfxTime = os.clock()
 							local vic = payload.victimChar or payload.victim or payload.target
@@ -2966,7 +3012,7 @@ function NetSys.applySkinToKillfeedRow(item, wType, skinId)
 	end)
 end
 
--- อ่านชื่อผู้เล่นบนป้ายคิล: ยืนยันว่าชื่อเราเป็นคนฆ่า (อยู่ฝั่งซ้าย/ขึ้นก่อนชื่อผู้ตาย) จึงจะเปลี่ยนธีมป้ายคิลและเล่นเอฟเฟกต์สังหาร
+-- อ่านชื่อผู้เล่นบนป้ายคิล: ยืนยันว่าชื่อเราเป็นคนฆ่า จึงจะเปลี่ยนธีมป้ายคิลและเล่นเอฟเฟกต์สังหาร
 function NetSys.checkKillfeedItem(item)
 	if not item or not item.Parent or Cache.ProcessedFeedItems[item] then return end
 	if NetSys.isMultiRowFeedList(item) then return end
@@ -3111,7 +3157,7 @@ function NetSys.isConfirmedOurHit(hum, targetChar, isDeathCheck)
 
 	if isDeathCheck then
 		local verifiedAt = Cache.VerifiedKillTargets[hum] or (targetChar and Cache.VerifiedKillTargets[targetChar])
-		if verifiedAt and (now - verifiedAt) <= 3.0 then return true end
+		if verifiedAt and (now - verifiedAt) <= 3.5 then return true end
 	end
 
 	local creator = hum:FindFirstChild("creator") or hum:FindFirstChild("Creator")
@@ -3140,18 +3186,17 @@ function NetSys.isConfirmedOurHit(hum, targetChar, isDeathCheck)
 		end
 	end
 
-	-- เช็กเพิ่มเติมตอนเหยื่อตาย: ถ้าเราเพิ่งโจมตีเป้าหมายนี้ไม่เกิน 2.5 วิ หรืออยู่ในระยะอาวุธประชิด (<= 25 studs)
 	if isDeathCheck and targetChar then
 		local attackedAt = Cache.RecentAttackedTargets[hum] or Cache.RecentAttackedTargets[targetChar]
-		if attackedAt and (now - attackedAt) <= 2.5 then
+		if attackedAt and (now - attackedAt) <= 4.0 then
 			Helper.markVerifiedKill(targetChar)
 			return true
 		end
-		if (now - State.LastSwingTime) <= 1.5 then
+		if (now - State.LastSwingTime) <= 2.5 then
 			local myChar = LocalPlayer.Character
 			local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 			local vicRoot = targetChar:FindFirstChild("HumanoidRootPart")
-			if myRoot and vicRoot and (myRoot.Position - vicRoot.Position).Magnitude <= 25 then
+			if myRoot and vicRoot and (myRoot.Position - vicRoot.Position).Magnitude <= 30 then
 				Helper.markVerifiedKill(targetChar)
 				return true
 			end
@@ -3264,7 +3309,7 @@ end
 Svc.Players.PlayerAdded:Connect(NetSys.hookPlayerCharacter)
 
 -- ============================================================================
--- 8. Fast-Exit __namecall Hook (ไม่ดักเมธอดที่ถูกเรียกถี่เกินจำเป็น ลดแลค)
+-- 8. Fast-Exit __namecall Hook
 -- ============================================================================
 do
 	local TargetAttributeKeys = {
@@ -3644,7 +3689,7 @@ do
 end
 
 -- ============================================================================
--- 9. สแกนรวมรอบเดียว (Model 3D + VFX + Remote + Humanoid) ลดอาการกระตุกตอนโหลด
+-- 9. สแกนรวมรอบเดียว (Model 3D + VFX + Remote + Humanoid)
 -- ============================================================================
 task.spawn(function()
 	local count = 0
@@ -4117,7 +4162,7 @@ function Skin3D.refreshCharacterWeapons()
 end
 
 -- ============================================================================
--- 11. ปลดล็อกหน้า F5 + KillFeedSkins (เฉพาะคิลของเรา) + เชื่อมต่ออาวุธ
+-- 11. ปลดล็อกหน้า F5 + KillFeedSkins + เชื่อมต่ออาวุธ
 -- ============================================================================
 if Mods.SkinData then
 	local origIsOwned = Mods.SkinData.isSkinOwned
@@ -4365,12 +4410,16 @@ function Skin3D.runVfxTest()
 		dummy.Parent = workspace
 		Svc.Debris:AddItem(dummy, 4)
 
+		-- จำลองว่าคิลครบ 3 ตัวเพื่อให้เทสผ่านทุกเงื่อนไข
+		State.KillStreakCount = math.max(3, State.KillStreakCount + 1)
+		State.LastKillStreakTime = os.clock()
+
 		VfxSys.triggerSwingVFX(wType)
 		task.delay(0.15, function()
 			VfxSys.triggerKillVFX(dummyPart.Position, wType, dummy)
 		end)
 	end
-	Helper.notify("VFX Test [F10]", "เทสเอฟเฟกต์โซ่ CursedChainFinisher ของเซิร์ฟ (ไร้กรอบจอ) เรียบร้อย!")
+	Helper.notify("VFX Test [F10]", "เทสเอฟเฟกต์โซ่ CursedChainFinisher (คิลสะสม: " .. tostring(State.KillStreakCount) .. ")!")
 end
 
 -- ============================================================================
@@ -5256,9 +5305,18 @@ local function buildStarHubUI()
 	local VfxLeft = VfxMenu:Page()
 	local VfxRight = VfxMenu:Page()
 
-	VfxLeft:Label("ตั้งค่าเอฟเฟกต์การตี/สังหาร")
-	local serverChainToggle = VfxLeft:Toggle("เอฟเฟกต์โซ่ของเซิร์ฟตอนฆ่า (CursedChain)", false, DeathHitVfxConfig.ForceServerChainFinisher, false, function(state)
+	VfxLeft:Label("ตั้งค่าเอฟเฟกต์โซ่ & การสังหาร")
+	local serverChainToggle = VfxLeft:Toggle("เอฟเฟกต์โซ่ของเซิร์ฟ (CursedChain)", false, DeathHitVfxConfig.ForceServerChainFinisher, false, function(state)
 		DeathHitVfxConfig.ForceServerChainFinisher = state
+	end)
+
+	local chainModeBtn = VfxLeft:Button("เงื่อนไขโซ่: ออกทุกคิล (รวมตัวที่ 3)", function()
+		if DeathHitVfxConfig.ChainTriggerMode == "every" then
+			DeathHitVfxConfig.ChainTriggerMode = "3kill"
+		else
+			DeathHitVfxConfig.ChainTriggerMode = "every"
+		end
+		if State.updateUIState then State.updateUIState() end
 	end)
 
 	local hitOnDeathToggle = VfxLeft:Toggle("ลดขั้นเป็น Hit VFX ตอนตาย", false, DeathHitVfxConfig.UseHitVfxOnDeath, false, function(state)
@@ -5276,6 +5334,11 @@ local function buildStarHubUI()
 	VfxRight:Label("ทดสอบระบบ")
 	VfxRight:Button("ทดสอบเอฟเฟกต์โซ่ของเซิร์ฟ [F10]", function()
 		Skin3D.runVfxTest()
+	end)
+
+	VfxRight:Button("รีเซ็ตตัวนับคิลสะสม (Streak = 0)", function()
+		State.KillStreakCount = 0
+		Helper.notify("Kill Streak", "รีเซ็ตจำนวนคิลสะสมเป็น 0 แล้ว")
 	end)
 
 	VfxRight:Button("รีเฟรชสกินทั้งหมด", function()
@@ -5373,6 +5436,7 @@ local function buildStarHubUI()
 			scaleBtn.SetText("ขนาดอาวุธ: x" .. tostring(State.ScaleMultiplier.bat) .. " [F9]")
 
 			serverChainToggle.Set(DeathHitVfxConfig.ForceServerChainFinisher, true)
+			chainModeBtn.SetText(DeathHitVfxConfig.ChainTriggerMode == "3kill" and "เงื่อนไขโซ่: คิลครบ 3 ตัวขึ้นไป" or "เงื่อนไขโซ่: ออกทุกคิล (รวมตัวที่ 3)")
 			hitOnDeathToggle.Set(DeathHitVfxConfig.UseHitVfxOnDeath, true)
 			disableAliveToggle.Set(DeathHitVfxConfig.DisableHitVfxOnAlive, true)
 			keepFinisherToggle.Set(DeathHitVfxConfig.KeepKillFinisher, true)
@@ -5395,4 +5459,4 @@ end
 xpcall(buildStarHubUI, function(err)
 	warn("[STAR HUB UI Error]:", err)
 end)
-Helper.notify("STAR HUB พร้อมใช้งาน", "รวมเอฟเฟกต์โซ่ CursedChainFinisher ของเซิร์ฟและตัวบล็อกกรอบจอแล้ว")
+Helper.notify("STAR HUB พร้อมใช้งาน", "แก้ไขเอฟเฟกต์โซ่ (ออกทุกคิล & โหมดคิล 3 ตัว) เรียบร้อย")
