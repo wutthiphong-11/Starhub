@@ -1835,7 +1835,7 @@ do
 					mod[k] = function() end
 				elseif not IgnoredMethodNames[kLow] then
 					mod[k] = function(...)
-						if not Helper.hasAnyCustomSkin() and DeathHitVfxConfig.ChainFinisherMode ~= "always" then return fn(...) end
+						if not Helper.hasAnyCustomSkin() and DeathHitVfxConfig.ChainFinisherMode == "off" then return fn(...) end
 
 						local n = select("#", ...)
 						local args = { ... }
@@ -1853,9 +1853,9 @@ do
 
 						local wType = Helper.getActiveWeaponType()
 						local sid = State.EquippedSkins[wType]
-						if (not sid or sid == "default") and DeathHitVfxConfig.ChainFinisherMode ~= "always" then return fn(...) end
+						if (not sid or sid == "default") and DeathHitVfxConfig.ChainFinisherMode == "off" then return fn(...) end
 						local hitFx = Helper.getEquippedHitFx(wType)
-						if skinFilter and not skinFilter(sid, hitFx) and DeathHitVfxConfig.ChainFinisherMode ~= "always" then return fn(...) end
+						if skinFilter and not skinFilter(sid, hitFx) and DeathHitVfxConfig.ChainFinisherMode == "off" then return fn(...) end
 
 						if stampKey then Cache.NativeFiredStamp[stampKey] = os.clock() end
 						if isKill then State.LastKillVfxTime = os.clock() end
@@ -2319,6 +2319,7 @@ function VfxSys.playCursedChainFinisher(victimChar, pos)
 	end
 
 	local payload = buildServerChainPayload(victimChar, pos, LocalPlayer.Character)
+	local kChar = LocalPlayer.Character
 	local played = false
 
 	State.InternalVfxDepth += 1
@@ -2326,8 +2327,13 @@ function VfxSys.playCursedChainFinisher(victimChar, pos)
 	State.LastKillVfxTime = os.clock()
 
 	if type(Mods.FinisherPlayer) == "table" and type(Mods.FinisherPlayer.play) == "function" then
-		local ok = pcall(Mods.FinisherPlayer.play, payload)
-		if ok then played = true end
+		local ok1 = pcall(Mods.FinisherPlayer.play, payload)
+		if ok1 then
+			played = true
+		else
+			local ok2 = pcall(Mods.FinisherPlayer.play, victimChar, kChar)
+			if ok2 then played = true end
+		end
 	end
 
 	for _, m in ipairs(Mods.ExtraFinisherModules) do
@@ -2337,6 +2343,7 @@ function VfxSys.playCursedChainFinisher(victimChar, pos)
 	local finEvent = Mods.FinisherEvent or ccfFolder:FindFirstChild("FinisherEvent")
 	if finEvent and finEvent:IsA("RemoteEvent") and Ext.firesignal then
 		pcall(Ext.firesignal, finEvent.OnClientEvent, "play", payload)
+		pcall(Ext.firesignal, finEvent.OnClientEvent, victimChar, kChar)
 		played = true
 	end
 
@@ -2386,14 +2393,20 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar, isTestMode)
 	State.LastKillVfxTime = now
 	BorderSys.clearKillScreenEffects(true)
 
-	local useChainFinisher = Helper.isChainFinisherSkin(skinId, hitFx) or (DeathHitVfxConfig.ChainFinisherMode == "always")
-	local chainPlayed = false
+	local isChainReady = VfxSys.shouldPlayChainFinisher(isTestMode)
+	local useChainFinisher = isChainReady and (
+		Helper.isChainFinisherSkin(skinId, hitFx)
+		or DeathHitVfxConfig.ChainFinisherMode == "always"
+		or DeathHitVfxConfig.ChainFinisherMode == "streak3"
+	)
 
-	if useChainFinisher and VfxSys.shouldPlayChainFinisher(isTestMode) then
+	local chainPlayed = false
+	if useChainFinisher then
 		chainPlayed = VfxSys.playCursedChainFinisher(victimChar, pos)
+		VfxSys.emitServerVfxBurst(pos, "shadowchain", "fm_cursedchain", true)
 	end
 
-	if not skinId or skinId == "default" then return end
+	if (not skinId or skinId == "default") and not chainPlayed then return end
 
 	if DeathHitVfxConfig.UseHitVfxOnDeath then
 		VfxSys.playHitVFXCore(pos, wType, victimChar)
@@ -2786,7 +2799,7 @@ end)
 -- 7. ดัก RemoteEvents + ธีมป้ายคิลเฉพาะชื่อเรา + เอฟเฟกต์สังหารเฉพาะได้คิลจริง
 -- ============================================================================
 function NetSys.rewriteVfxEventArgs(...)
-	if not Helper.hasAnyCustomSkin() then return ... end
+	if not Helper.hasAnyCustomSkin() and DeathHitVfxConfig.ChainFinisherMode == "off" then return ... end
 	local n = select("#", ...)
 	if n == 0 then return ... end
 	local args = { ... }
@@ -2858,7 +2871,7 @@ function NetSys.rewriteVfxEventArgs(...)
 
 	local wType = detectedWType or Helper.getActiveWeaponType()
 	local sid = State.EquippedSkins[wType]
-	if not sid or sid == "default" then return ... end
+	if (not sid or sid == "default") and DeathHitVfxConfig.ChainFinisherMode == "off" then return ... end
 
 	if detectedVictim then
 		Helper.recordAttackedTarget(detectedVictim)
@@ -2870,8 +2883,10 @@ function NetSys.rewriteVfxEventArgs(...)
 	if DeathHitVfxConfig.DisableHitVfxOnAlive and not detectedKill then return ... end
 
 	local hitFx = Helper.getEquippedHitFx(wType)
-	for i = 1, n do
-		args[i] = VfxSys.upgradeArgValue(args[i], sid, hitFx, false)
+	if sid and sid ~= "default" then
+		for i = 1, n do
+			args[i] = VfxSys.upgradeArgValue(args[i], sid, hitFx, false)
+		end
 	end
 
 	if detectedPos then
@@ -2906,7 +2921,7 @@ function NetSys.hookFinisherEvent(remote)
 							local wType = Helper.getActiveWeaponType()
 							local sid = State.EquippedSkins[wType]
 							local hitFx = Helper.getEquippedHitFx(wType)
-							local allowChain = (Helper.isChainFinisherSkin(sid, hitFx) or DeathHitVfxConfig.ChainFinisherMode == "always")
+							local allowChain = (Helper.isChainFinisherSkin(sid, hitFx) or DeathHitVfxConfig.ChainFinisherMode ~= "off")
 								and VfxSys.shouldPlayChainFinisher(false)
 
 							if not allowChain then
@@ -2915,7 +2930,9 @@ function NetSys.hookFinisherEvent(remote)
 
 							Cache.NativeFiredStamp.finisher = os.clock()
 							State.LastKillVfxTime = os.clock()
-							payload = VfxSys.upgradeArgValue(payload, sid, hitFx, false)
+							if sid and sid ~= "default" then
+								payload = VfxSys.upgradeArgValue(payload, sid, hitFx, false)
+							end
 							task.defer(BorderSys.clearKillScreenEffects, true)
 							task.delay(0.08, function() BorderSys.clearKillScreenEffects(true) end)
 						end
@@ -3166,6 +3183,12 @@ function NetSys.isConfirmedOurHit(hum, targetChar, isDeathCheck)
 	if isDeathCheck then
 		local verifiedAt = Cache.VerifiedKillTargets[hum] or (targetChar and Cache.VerifiedKillTargets[targetChar])
 		if verifiedAt and (now - verifiedAt) <= 3.0 then return true end
+
+		local attackedAt = Cache.RecentAttackedTargets[hum] or (targetChar and Cache.RecentAttackedTargets[targetChar])
+		if attackedAt and (now - attackedAt) <= 3.0 then
+			Helper.markVerifiedKill(targetChar)
+			return true
+		end
 	end
 
 	local creator = hum:FindFirstChild("creator") or hum:FindFirstChild("Creator")
