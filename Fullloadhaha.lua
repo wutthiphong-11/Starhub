@@ -203,9 +203,8 @@ local BatCombatConfig = {
 	CritBurstHits = 3,
 	ForceHeadshot = false, -- เริ่มต้น: ปิด
 
-	-- ระบบล็อกหัวตอนตี (เริ่มต้น: ปิด)
+	-- ระบบล็อกหัวตอนตี (หันตัวล็อกเป้าอย่างเดียว ไม่ดึงกล้อง)
 	HeadLockOnSwing = false,
-	HeadLockCamera = false,
 	HeadLockRange = 18.0,
 	HeadLockDuration = 0.40,
 
@@ -2524,16 +2523,6 @@ function CombatSys.applyHeadLockFrame()
 	local flatLook = Vector3.new(tHead.Position.X, myRoot.Position.Y, tHead.Position.Z)
 	if (flatLook - myRoot.Position).Magnitude > 0.05 then
 		myRoot.CFrame = CFrame.lookAt(myRoot.Position, flatLook)
-	end
-
-	if BatCombatConfig.HeadLockCamera then
-		local cam = workspace.CurrentCamera
-		if cam then
-			local camPos = cam.CFrame.Position
-			if (tHead.Position - camPos).Magnitude > 0.2 then
-				cam.CFrame = CFrame.lookAt(camPos, tHead.Position)
-			end
-		end
 	end
 end
 
@@ -5239,10 +5228,6 @@ local function buildStarHubUI()
 		if not state then State.HeadLockTarget = nil end
 	end)
 
-	local headLockCamToggle = CombatLeft:Toggle("ดึงกล้องล็อกหัวขณะตี (Cam Lock)", false, BatCombatConfig.HeadLockCamera, false, function(state)
-		BatCombatConfig.HeadLockCamera = state
-	end)
-
 	local cleaveToggle = CombatLeft:Toggle("ฟาดโดนทุกตัวในระยะ (Cleave)", false, BatCombatConfig.MultiTargetCleave, false, function(state)
 		BatCombatConfig.MultiTargetCleave = state
 	end)
@@ -5288,7 +5273,6 @@ local function buildStarHubUI()
 	CombatRight:Button("เปิดโหมดต่อสู้เต็มรูปแบบ (เปิดทั้งหมด)", function()
 		BatCombatConfig.Crit100InstantKill = true
 		BatCombatConfig.HeadLockOnSwing = true
-		BatCombatConfig.HeadLockCamera = true
 		BatCombatConfig.MultiTargetCleave = true
 		BatCombatConfig.ForceHeadshot = true
 		BatCombatConfig.ServerHitInject = true
@@ -5303,7 +5287,6 @@ local function buildStarHubUI()
 	CombatRight:Button("ปิดระบบต่อสู้ทั้งหมด (Reset OFF)", function()
 		BatCombatConfig.Crit100InstantKill = false
 		BatCombatConfig.HeadLockOnSwing = false
-		BatCombatConfig.HeadLockCamera = false
 		BatCombatConfig.MultiTargetCleave = false
 		BatCombatConfig.ForceHeadshot = false
 		BatCombatConfig.ServerHitInject = false
@@ -5470,7 +5453,6 @@ local function buildStarHubUI()
 		pcall(function()
 			crit100Toggle.Set(BatCombatConfig.Crit100InstantKill, true)
 			headLockToggle.Set(BatCombatConfig.HeadLockOnSwing, true)
-			headLockCamToggle.Set(BatCombatConfig.HeadLockCamera, true)
 			cleaveToggle.Set(BatCombatConfig.MultiTargetCleave, true)
 			forceHeadToggle.Set(BatCombatConfig.ForceHeadshot, true)
 			serverInjectToggle.Set(BatCombatConfig.ServerHitInject, true)
