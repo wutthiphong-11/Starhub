@@ -1,4 +1,4 @@
--- STAR HUB | Upgraded Bypass (ClientGuard/IntegrityPulse), Easy Crit & Instant Knife Emote
+-- STAR HUB | Upgraded Bypass, Head-Lock on Swing [F2], High-Impact Bat & Knife
 
 local Svc = {
 	Players = game:GetService("Players"),
@@ -38,7 +38,7 @@ local Ext = {
 }
 
 -- ============================================================================
--- 0.0 Saimai ClientGuard & IntegrityPulse Full Bypass (เนียน 100% ไม่โดน Flag)
+-- 0.0 Saimai ClientGuard & IntegrityPulse Full Bypass
 -- ============================================================================
 do
 	local PulseRemote = Svc.ReplicatedStorage:FindFirstChild("SaimaiIntegrityPulse")
@@ -66,7 +66,6 @@ do
 		return "", ""
 	end
 
-	-- สแกนหาตัวแปร v_u_14 (Bypass Flag ภายในของ ClientGuard) และตั้งเป็น true
 	local function scanAndPatchClientGuard()
 		if not (getGcFn and Ext.getupvalues and Ext.setupvalue) then
 			return false
@@ -122,7 +121,6 @@ do
 		return found
 	end
 
-	-- ดักการส่ง Flag ไปยัง SaimaiIntegrityPulse และป้องกันไม่ให้ ClientGuard รีเซ็ต Attribute สกินเรา
 	if Ext.hookmetamethod and type(getnamecallmethod) == "function" then
 		pcall(function()
 			local oldGuardNamecall
@@ -134,13 +132,11 @@ do
 						if args[1] == "flag" then
 							local category = args[2]
 							local detail = args[3]
-							-- อนุญาตให้ส่งเฉพาะ checksum "ck:" ที่เซิร์ฟเวอร์ใช้เช็ก Heartbeat เท่านั้น
 							if category == "tamper" and type(detail) == "string" and string.sub(detail, 1, 3) == "ck:" then
 								return oldGuardNamecall(self, ...)
 							end
 							return nil
 						elseif args[1] == "hb" then
-							-- บังคับให้ค่า flagCount (arg 5) เป็น 0 เสมอเพื่อความเนียน
 							args[5] = 0
 							return oldGuardNamecall(self, table.unpack(args, 1, select("#", ...)))
 						end
@@ -191,36 +187,42 @@ do
 end
 
 -- ============================================================================
--- 0. ตั้งค่าโหมดต่อสู้ (ปรับให้ไม้คริง่ายขึ้น + มีดอีโมติดง่ายขึ้น)
+-- 0. ตั้งค่าโหมดต่อสู้ (อัปเกรดความแรงไม้/มีด + ล็อกหัวตอนตี)
 -- ============================================================================
 local BatCombatConfig = {
-	HitboxMultiplier = 2.35, -- ขยายระยะปะทะเริ่มต้นให้กว้างขึ้น
+	HitboxMultiplier = 2.65, -- ขยายระยะปะทะให้กว้างและโดนง่ายขึ้น
 	Crit100InstantKill = true,
 	MultiTargetCleave = true,
 	ServerHitInject = true,
-	CritBurstHits = 2, -- ยิงแพ็กเก็ตคริ 2 ชุดต่อการฟาดเพื่อให้ติดคริชัวร์
+	CritBurstHits = 3, -- ยิงแพ็กเก็ตคริ+หัว 3 ชุดต่อการฟาดให้เห็นผลทันที
 	ForceHeadshot = true,
 
+	-- ระบบล็อกหัวตอนตี (Head Lock on Swing)
+	HeadLockOnSwing = true,
+	HeadLockCamera = true, -- ช่วยดึงมุมกล้องล็อกหัวขณะสวิง
+	HeadLockRange = 18.0, -- ระยะค้นหาหัวเป้าหมายตอนกดตี (Studs)
+	HeadLockDuration = 0.42, -- ระยะเวลาล็อกหัวต่อ 1 การฟาด
+
 	DamageMode = "remote",
-	KnifeBurstHits = 2,
-	BatBurstHits = 2,
-	KnifeReachBase = 7.8,
-	BatReachBase = 8.6,
-	MaxTargetsPerSwing = 5,
-	HitWindowPad = 0.42, -- เปิดหน้าต่างตรวจจับนานขึ้น ตีติดง่ายขึ้น
-	KnifeHitOffset = 0.12, -- ออกดาเมจไวขึ้นตั้งแต่เริ่มง้างมีด
-	BatHitOffset = 0.22, -- ออกดาเมจไวขึ้นตั้งแต่เริ่มเหวี่ยงไม้
+	KnifeBurstHits = 3,
+	BatBurstHits = 3,
+	KnifeReachBase = 9.2, -- เพิ่มระยะพื้นฐานของมีด
+	BatReachBase = 10.5, -- เพิ่มระยะพื้นฐานของไม้
+	MaxTargetsPerSwing = 6,
+	HitWindowPad = 0.52, -- เปิดหน้าต่างตรวจจับนานขึ้น
+	KnifeHitOffset = 0.08, -- ออกดาเมจไวขึ้นทันทีที่กดฟัน
+	BatHitOffset = 0.14, -- ออกดาเมจไวขึ้นทันทีที่กดฟาด
 }
 
 local KnifeTakedownConfig = {
 	Enabled = true,
 	TriggerOnKill = true,
 	TriggerOnSwing = false,
-	TriggerOnHit = true, -- เปิดให้ฟันโดนตัวแล้วอีโมร้อยทำงานทันที
+	TriggerOnHit = true,
 	RequireKnife = false,
-	AutoFaceTarget = true, -- หันหน้าเข้าหาเป้าหมายอัตโนมัติให้อีโมติดง่าย
-	TargetRange = 15.0, -- เพิ่มระยะตรวจจับเป้าหมายอีโม
-	Cooldown = 0.25, -- ลดคูลดาวน์ให้อีโมต่อเนื่องได้ไวขึ้น
+	AutoFaceTarget = true,
+	TargetRange = 16.0,
+	Cooldown = 0.25,
 	AutoStopDelay = 1.6,
 	SelectedEmoteKey = "auto",
 }
@@ -249,11 +251,14 @@ local State = {
 	SkinModelCache = {},
 	updateUIState = nil,
 	OrderIdx = { bat = 1, knife = 1 },
-	HitboxSteps = { 1.0, 1.85, 2.35, 3.0 },
+	HitboxSteps = { 1.0, 2.0, 2.65, 3.3 },
 	HitboxStepIdx = 3,
 	CapturedCombatRemote = Svc.ReplicatedStorage:FindFirstChild("CombatRemote"),
 	CapturedCombatTemplate = nil,
 	CapturedCombatArgCount = 0,
+	-- สถานะล็อกหัวตอนตี
+	HeadLockTarget = nil,
+	HeadLockExpire = 0,
 }
 
 local Cache = {
@@ -1245,7 +1250,7 @@ function Helper.getTargetRootPosition(targetChar)
 end
 
 -- ============================================================================
--- 3.5 ระบบ Knife Takedown / Knife Finisher (เชื่อมต่อ SaimaiEmoteRemote โดยตรง)
+-- 3.5 ระบบ Knife Takedown / Knife Finisher
 -- ============================================================================
 do
 	local TakedownKeywords = {
@@ -1411,7 +1416,7 @@ function TakedownSys.findNearestTarget(maxRange)
 
 	local bestPlayer = nil
 	local bestChar = nil
-	local bestDist = maxRange or KnifeTakedownConfig.TargetRange or 15.0
+	local bestDist = maxRange or KnifeTakedownConfig.TargetRange or 16.0
 
 	for _, plr in ipairs(Svc.Players:GetPlayers()) do
 		if plr ~= LocalPlayer and plr.Character then
@@ -1563,7 +1568,6 @@ function TakedownSys.trigger(explicitTargetChar)
 	State.InternalEmoteDepth += 1
 	TakedownSys.triggerNativeGuiSlot(entry)
 
-	-- เรียกใช้ SaimaiEmoteRemote และ SaimaiResolveEmoteAnim ของตัวเกมโดยตรง
 	local emoteRem = TakedownSys.EmoteRemote or Svc.ReplicatedStorage:FindFirstChild("SaimaiEmoteRemote")
 	local resolveFunc = TakedownSys.ResolveEmoteFunc or Svc.ReplicatedStorage:FindFirstChild("SaimaiResolveEmoteAnim")
 
@@ -2394,7 +2398,7 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 end
 
 -- ============================================================================
--- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม (ปรับให้คริติดง่ายขึ้นและกว้างขึ้น)
+-- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม + ระบบล็อกหัวตอนตี (Head Lock on Swing)
 -- ============================================================================
 local Swing = {
 	Active = false,
@@ -2402,7 +2406,7 @@ local Swing = {
 	WeaponType = nil,
 	WeaponModel = nil,
 	Anchor = nil,
-	MaxRange = 12,
+	MaxRange = 16,
 	WindowStart = 0,
 	WindowEnd = 0,
 	LastPoll = 0,
@@ -2450,6 +2454,93 @@ function CombatSys.getSwingProfile(wType, animName)
 	end
 	if wType == "knife" then return { hit = BatCombatConfig.KnifeHitOffset, dur = 1.05 } end
 	return { hit = BatCombatConfig.BatHitOffset, dur = 1.40 }
+end
+
+-- ค้นหาเป้าหมายที่ใกล้ที่สุดเพื่อล็อกหัวขณะตี
+function CombatSys.findBestHeadLockTarget(maxRange)
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+	if not myRoot or not myHum or myHum.Health <= 0 then return nil end
+
+	local cam = workspace.CurrentCamera
+	local lookDir = (cam and cam.CFrame.LookVector) or myRoot.CFrame.LookVector
+	local bestChar = nil
+	local bestScore = math.huge
+	local limit = maxRange or BatCombatConfig.HeadLockRange or 18.0
+
+	for _, plr in ipairs(Svc.Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local tChar = plr.Character
+			local tHum = tChar:FindFirstChildOfClass("Humanoid")
+			local tHead = tChar:FindFirstChild("Head") or tChar:FindFirstChild("HumanoidRootPart")
+			if tHum and tHum.Health > 0 and tHead then
+				local delta = tHead.Position - myRoot.Position
+				local dist = delta.Magnitude
+				if dist > 0.1 and dist <= limit then
+					local dot = lookDir:Dot(delta / dist)
+					-- ให้ความสำคัญกับตัวที่อยู่ด้านหน้าและระยะใกล้ที่สุด
+					local score = dist - (dot * 4.5)
+					if score < bestScore then
+						bestScore = score
+						bestChar = tChar
+					end
+				end
+			end
+		end
+	end
+
+	return bestChar
+end
+
+-- เริ่มล็อกหัวเป้าหมายชั่วคราวตอนกดตี
+function CombatSys.activateHeadLock(explicitTarget)
+	if not BatCombatConfig.HeadLockOnSwing then return nil end
+	local target = explicitTarget or CombatSys.findBestHeadLockTarget(BatCombatConfig.HeadLockRange)
+	if not target then return nil end
+
+	State.HeadLockTarget = target
+	State.HeadLockExpire = os.clock() + (BatCombatConfig.HeadLockDuration or 0.42)
+	CombatSys.applyHeadLockFrame()
+	return target
+end
+
+-- อัปเดตการหันตัวและกล้องเข้าหาหัวเป้าหมาย
+function CombatSys.applyHeadLockFrame()
+	if not BatCombatConfig.HeadLockOnSwing or not State.HeadLockTarget then return end
+	if os.clock() > State.HeadLockExpire then
+		State.HeadLockTarget = nil
+		return
+	end
+
+	local tChar = State.HeadLockTarget
+	local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+	local tHead = tChar and (tChar:FindFirstChild("Head") or tChar:FindFirstChild("HumanoidRootPart"))
+	local myChar = LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+
+	if not tHum or tHum.Health <= 0 or not tHead or not myRoot or not myHum or myHum.Health <= 0 then
+		State.HeadLockTarget = nil
+		return
+	end
+
+	-- หันตัวละครเข้าหาตำแหน่งหัวของศัตรู (ระนาบแนวนอนเพื่อไม่ให้ตัวเอียง)
+	local flatLook = Vector3.new(tHead.Position.X, myRoot.Position.Y, tHead.Position.Z)
+	if (flatLook - myRoot.Position).Magnitude > 0.05 then
+		myRoot.CFrame = CFrame.lookAt(myRoot.Position, flatLook)
+	end
+
+	-- ดึงมุมกล้องเล็งไปที่หัวของศัตรูทันทีเพื่อให้จุดเล็งตรงหัว 100%
+	if BatCombatConfig.HeadLockCamera then
+		local cam = workspace.CurrentCamera
+		if cam then
+			local camPos = cam.CFrame.Position
+			if (tHead.Position - camPos).Magnitude > 0.2 then
+				cam.CFrame = CFrame.lookAt(camPos, tHead.Position)
+			end
+		end
+	end
 end
 
 function CombatSys.buildInjectedArg(tplVal, targetChar, targetPlayer, targetHead, hitPos, actualLimb)
@@ -2527,13 +2618,13 @@ function CombatSys.injectServerKillPacket(targetChar, limb, hits)
 		args[i] = CombatSys.buildInjectedArg(State.CapturedCombatTemplate[i], targetChar, plr, headPart, chosenLimb.Position, chosenLimb)
 	end
 
-	local count = math.clamp(hits or BatCombatConfig.CritBurstHits or 2, 1, 5)
+	local count = math.clamp(hits or BatCombatConfig.CritBurstHits or 3, 1, 5)
 	if rem:IsA("RemoteEvent") then
 		pcall(rem.FireServer, rem, table.unpack(args, 1, n))
 		if count > 1 then
 			task.spawn(function()
 				for i = 2, count do
-					task.wait(0.035)
+					task.wait(0.025)
 					if hum.Health <= 0 or not rem.Parent then break end
 					pcall(rem.FireServer, rem, table.unpack(args, 1, n))
 				end
@@ -2566,7 +2657,7 @@ function CombatSys.registerHit(targetChar, hitPart)
 	local hum = targetChar:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then return end
 
-	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 5) or 1
+	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 6) or 1
 	if Swing.Count >= maxTargets then return end
 
 	Swing.Damaged[targetChar] = true
@@ -2604,8 +2695,20 @@ function CombatSys.pollHitbox()
 		return
 	end
 
-	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 5) or 1
+	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 6) or 1
 	if Swing.Count >= maxTargets then return end
+
+	-- ถ้ามีเป้าหมายที่ล็อกหัวอยู่ ให้เช็กโดนตัวนั้นเป็นอันดับแรกทันที
+	if State.HeadLockTarget and State.HeadLockTarget.Parent and not Swing.Damaged[State.HeadLockTarget] then
+		local lockRoot = State.HeadLockTarget:FindFirstChild("HumanoidRootPart")
+		local lockHum = State.HeadLockTarget:FindFirstChildOfClass("Humanoid")
+		if lockRoot and lockHum and lockHum.Health > 0 then
+			if (lockRoot.Position - myRoot.Position).Magnitude <= Swing.MaxRange then
+				CombatSys.registerHit(State.HeadLockTarget, State.HeadLockTarget:FindFirstChild("Head") or lockRoot)
+				if Swing.Count >= maxTargets then return end
+			end
+		end
+	end
 
 	local lookVec = myRoot.CFrame.LookVector
 	local myPos = myRoot.Position
@@ -2620,9 +2723,9 @@ function CombatSys.pollHitbox()
 				if tRoot and tHum and tHum.Health > 0 then
 					local delta = tRoot.Position - myPos
 					local dist = delta.Magnitude
-					-- ขยายองศาการฟาดให้กว้างขึ้น (Dot >= -0.15) ทำให้หันเฉียงก็โดนง่าย
+					-- องศาฟาดกว้างมาก (Dot >= -0.45) ทำให้ตีติดง่ายและเห็นผลทันที
 					if dist > 0.1 and dist <= maxRange then
-						if dist <= 5.5 or lookVec:Dot(delta / dist) >= -0.15 then
+						if dist <= 7.5 or lookVec:Dot(delta / dist) >= -0.45 then
 							CombatSys.registerHit(tChar, tChar:FindFirstChild("Head") or tRoot)
 							if Swing.Count >= maxTargets then return end
 						end
@@ -2655,7 +2758,7 @@ function CombatSys.beginSwing(wType, profile)
 		or wModel:FindFirstChildWhichIsA("BasePart")
 	if not anchor or not anchor:IsA("BasePart") then return end
 
-	local mult = math.max(1.0, BatCombatConfig.HitboxMultiplier or 2.35)
+	local mult = math.max(1.0, BatCombatConfig.HitboxMultiplier or 2.65)
 	local isKnife = (wType == "knife")
 
 	Swing.Active = true
@@ -2674,9 +2777,11 @@ function CombatSys.beginSwing(wType, profile)
 	local dur = (profile and profile.dur) or 1.2
 	local now = os.clock()
 
-	-- เปิดช่วงเช็กการปะทะทันที (0.01s) เพื่อไม่ให้พลาดจังหวะสวิงเร็ว
-	Swing.WindowStart = now + 0.01
-	Swing.WindowEnd = now + math.min(hit + (BatCombatConfig.HitWindowPad or 0.42), dur * 0.95)
+	-- เปิดหน้าต่างโจมตีทันทีที่เริ่มฟาด (now) และสแกนโดนทันทีในเฟรมแรก
+	Swing.WindowStart = now
+	Swing.WindowEnd = now + math.min(hit + (BatCombatConfig.HitWindowPad or 0.52), dur * 0.98)
+
+	CombatSys.pollHitbox()
 
 	local myId = Swing.Id
 	task.delay((Swing.WindowEnd - now) + 0.15, function()
@@ -2692,6 +2797,11 @@ function CombatSys.onWeaponSwingStarted(wType, animName)
 	State.LastSwingTime = os.clock()
 	State.LastSwingWeapon = wType
 
+	-- ล็อกหัวศัตรูทันทีที่กดตี
+	if BatCombatConfig.HeadLockOnSwing then
+		CombatSys.activateHeadLock(nil)
+	end
+
 	if BatCombatConfig.Crit100InstantKill then
 		CombatSys.beginSwing(wType, CombatSys.getSwingProfile(wType, animName))
 	end
@@ -2702,12 +2812,19 @@ function CombatSys.onWeaponSwingStarted(wType, animName)
 	end
 end
 
+-- อัปเดตล็อกหัวทุกเฟรม RenderStepped เพื่อความลื่นไหลไม่สะดุด
+Svc.RunService.RenderStepped:Connect(function()
+	if State.HeadLockTarget then
+		CombatSys.applyHeadLockFrame()
+	end
+end)
+
 Svc.RunService.Heartbeat:Connect(function()
 	if not Swing.Active then return end
 	local now = os.clock()
 	if now > Swing.WindowEnd then
 		CombatSys.endSwing()
-	elseif now >= Swing.WindowStart and (now - Swing.LastPoll) >= 0.03 then
+	elseif now >= Swing.WindowStart and (now - Swing.LastPoll) >= 0.02 then
 		Swing.LastPoll = now
 		CombatSys.pollHitbox()
 	end
@@ -3129,13 +3246,17 @@ function NetSys.isConfirmedOurHit(hum, targetChar, isDeathCheck)
 
 	local delta = vicRoot.Position - myRoot.Position
 	local dist = delta.Magnitude
-	local maxRange = 13.5 * math.max(1, BatCombatConfig.HitboxMultiplier)
+	local maxRange = 16.0 * math.max(1, BatCombatConfig.HitboxMultiplier)
 	if dist > maxRange then return false end
 
 	return true
 end
 
 function NetSys.handleTargetDeathEvent(hum, targetChar)
+	if State.HeadLockTarget == targetChar then
+		State.HeadLockTarget = nil
+	end
+
 	local pos = Helper.getTargetRootPosition(targetChar)
 	if not pos then return end
 	local wType = Helper.getHeldWeaponType() or State.LastSwingWeapon
@@ -3220,7 +3341,7 @@ end
 Svc.Players.PlayerAdded:Connect(NetSys.hookPlayerCharacter)
 
 -- ============================================================================
--- 8. Fast-Exit __namecall Hook (ดัก CombatRemote และปลดล็อกค่า Crit)
+-- 8. Fast-Exit __namecall Hook (ดัก CombatRemote และปลดล็อกค่า Crit + Headshot)
 -- ============================================================================
 do
 	local TargetAttributeKeys = {
@@ -3298,7 +3419,7 @@ do
 			return val
 		elseif typeof(val) == "Vector3" and targetChar then
 			local root = targetChar:FindFirstChild("HumanoidRootPart")
-			if root and (val - root.Position).Magnitude < 14 then
+			if root and (val - root.Position).Magnitude < 16 then
 				return "__TARGET_POS__"
 			end
 			return val
@@ -3336,9 +3457,11 @@ do
 				args[i] = targetHead
 			elseif typeof(v) == "Vector3" and targetHead and targetChar then
 				local root = targetChar:FindFirstChild("HumanoidRootPart")
-				if root and (v - root.Position).Magnitude < 14 then
+				if root and (v - root.Position).Magnitude < 16 then
 					args[i] = targetHead.Position
 				end
+			elseif type(v) == "string" and targetHead and targetChar and targetChar:FindFirstChild(v) then
+				args[i] = "Head"
 			elseif type(v) == "table" then
 				if BatCombatConfig.Crit100InstantKill then
 					if v.isCrit ~= nil then v.isCrit = true end
@@ -3429,14 +3552,14 @@ do
 
 										local hum = targetChar:FindFirstChildOfClass("Humanoid")
 										local now = os.clock()
-										local burstCount = math.clamp(math.floor((BatCombatConfig.CritBurstHits or 2) + 0.5), 1, 5)
+										local burstCount = math.clamp(math.floor((BatCombatConfig.CritBurstHits or 3) + 0.5), 1, 5)
 
-										if method == "FireServer" and hum and hum.Health > 0 and burstCount > 1 and (not Cache.RemoteBurstCooldown[targetChar] or (now - Cache.RemoteBurstCooldown[targetChar]) >= 0.20) then
+										if method == "FireServer" and hum and hum.Health > 0 and burstCount > 1 and (not Cache.RemoteBurstCooldown[targetChar] or (now - Cache.RemoteBurstCooldown[targetChar]) >= 0.16) then
 											Cache.RemoteBurstCooldown[targetChar] = now
 											local extraHits = burstCount - 1
 											task.spawn(function()
 												for j = 1, extraHits do
-													task.wait(0.035)
+													task.wait(0.025)
 													if not hum or hum.Health <= 0 or not self or not self.Parent then break end
 													pcall(oldNamecall, self, table.unpack(args, 1, n))
 												end
@@ -4334,7 +4457,7 @@ function Skin3D.runVfxTest()
 end
 
 -- ============================================================================
--- 12. คีย์ลัดควบคุมทั้งหมด (F1, F3, F5-F11)
+-- 12. คีย์ลัดควบคุมทั้งหมด (F1, F2, F3, F5-F11)
 -- ============================================================================
 Svc.UserInputService.InputBegan:Connect(function(input, gp)
 	if input.KeyCode == Enum.KeyCode.F5 then
@@ -4346,7 +4469,12 @@ Svc.UserInputService.InputBegan:Connect(function(input, gp)
 	if input.KeyCode == Enum.KeyCode.F1 then
 		BatCombatConfig.Crit100InstantKill = not BatCombatConfig.Crit100InstantKill
 		if State.updateUIState then State.updateUIState() end
-		Helper.notify("คริ/หัว 100% & ขยายระยะ [F1]", BatCombatConfig.Crit100InstantKill and "เปิด (ระบบฉีดพร้อม)" or "ปิด")
+		Helper.notify("คริ/หัว 100% & ขยายระยะ [F1]", BatCombatConfig.Crit100InstantKill and "เปิด (ฉีด 3 ชุด)" or "ปิด")
+	elseif input.KeyCode == Enum.KeyCode.F2 then
+		BatCombatConfig.HeadLockOnSwing = not BatCombatConfig.HeadLockOnSwing
+		if not BatCombatConfig.HeadLockOnSwing then State.HeadLockTarget = nil end
+		if State.updateUIState then State.updateUIState() end
+		Helper.notify("ล็อกหัวตอนตี [F2]", BatCombatConfig.HeadLockOnSwing and "เปิด (ล็อกหัวอัตโนมัติ)" or "ปิด")
 	elseif input.KeyCode == Enum.KeyCode.F3 then
 		State.HitboxStepIdx = (State.HitboxStepIdx % #State.HitboxSteps) + 1
 		BatCombatConfig.HitboxMultiplier = State.HitboxSteps[State.HitboxStepIdx]
@@ -4392,7 +4520,7 @@ Svc.UserInputService.InputBegan:Connect(function(input, gp)
 end)
 
 -- ============================================================================
--- 13. STAR HUB UI LIBRARY (ธีมสีม่วง Neon Violet & Dark Purple)
+-- 13. STAR HUB UI LIBRARY
 -- ============================================================================
 local StarUi = {}
 StarUi.__index = StarUi
@@ -5111,6 +5239,15 @@ local function buildStarHubUI()
 		BatCombatConfig.Crit100InstantKill = state
 	end)
 
+	local headLockToggle = CombatLeft:Toggle("ล็อกหัวตอนตีอัตโนมัติ [F2]", false, BatCombatConfig.HeadLockOnSwing, false, function(state)
+		BatCombatConfig.HeadLockOnSwing = state
+		if not state then State.HeadLockTarget = nil end
+	end)
+
+	local headLockCamToggle = CombatLeft:Toggle("ดึงกล้องล็อกหัวขณะตี (Cam Lock)", false, BatCombatConfig.HeadLockCamera, false, function(state)
+		BatCombatConfig.HeadLockCamera = state
+	end)
+
 	local cleaveToggle = CombatLeft:Toggle("ฟาดโดนทุกตัวในระยะ (Cleave)", false, BatCombatConfig.MultiTargetCleave, false, function(state)
 		BatCombatConfig.MultiTargetCleave = state
 	end)
@@ -5119,14 +5256,18 @@ local function buildStarHubUI()
 		BatCombatConfig.ForceHeadshot = state
 	end)
 
-	local serverInjectToggle = CombatLeft:Toggle("ระบบฉีดแพ็กเก็ต (Inject ไม่แลค)", false, BatCombatConfig.ServerHitInject, false, function(state)
+	local serverInjectToggle = CombatLeft:Toggle("ระบบฉีดแพ็กเก็ต (Inject เห็นผลทันที)", false, BatCombatConfig.ServerHitInject, false, function(state)
 		BatCombatConfig.ServerHitInject = state
 		BatCombatConfig.DamageMode = state and "remote" or "native"
 		if State.updateUIState then State.updateUIState() end
 	end)
 
-	local critBurstSlider = CombatLeft:Slider("ชุดฉีดดาเมจต่อเป้า (2 = คริชัวร์)", 1, 5, BatCombatConfig.CritBurstHits, function(val)
+	local critBurstSlider = CombatLeft:Slider("ชุดฉีดดาเมจต่อเป้า (3 = แรงสุด)", 1, 5, BatCombatConfig.CritBurstHits, function(val)
 		BatCombatConfig.CritBurstHits = val
+	end)
+
+	local headLockRangeSlider = CombatLeft:Slider("ระยะล็อกหัวตอนตี (Studs)", 8, 30, BatCombatConfig.HeadLockRange, function(val)
+		BatCombatConfig.HeadLockRange = val
 	end)
 
 	local quickTakedownToggle = CombatLeft:Toggle("Knife Takedown (อีโมอัตโนมัติ) [F11]", false, KnifeTakedownConfig.Enabled, false, function(state)
@@ -5307,10 +5448,13 @@ local function buildStarHubUI()
 	State.updateUIState = function()
 		pcall(function()
 			crit100Toggle.Set(BatCombatConfig.Crit100InstantKill, true)
+			headLockToggle.Set(BatCombatConfig.HeadLockOnSwing, true)
+			headLockCamToggle.Set(BatCombatConfig.HeadLockCamera, true)
 			cleaveToggle.Set(BatCombatConfig.MultiTargetCleave, true)
 			forceHeadToggle.Set(BatCombatConfig.ForceHeadshot, true)
 			serverInjectToggle.Set(BatCombatConfig.ServerHitInject, true)
 			critBurstSlider.Set(BatCombatConfig.CritBurstHits, true)
+			headLockRangeSlider.Set(BatCombatConfig.HeadLockRange, true)
 			quickTakedownToggle.Set(KnifeTakedownConfig.Enabled, true)
 			hitboxBtn.SetText("Hitbox อาวุธ: x" .. tostring(BatCombatConfig.HitboxMultiplier) .. " [F3]")
 			modeBtn.SetText(BatCombatConfig.ServerHitInject and "โหมดโจมตี: ฉีดแพ็กเก็ต (Inject)" or "โหมดโจมตี: ปกติ (Native)")
@@ -5350,4 +5494,4 @@ end
 xpcall(buildStarHubUI, function(err)
 	warn("[STAR HUB UI Error]:", err)
 end)
-Helper.notify("STAR HUB พร้อมใช้งาน", "อัปเกรด Bypass + ไม้คริง่าย + มีดอีโมทันทีเรียบร้อย!")
+Helper.notify("STAR HUB พร้อมใช้งาน", "เพิ่มล็อกหัวตอนตี [F2] + อัปเกรดไม้/มีด 3x เรียบร้อย!")
