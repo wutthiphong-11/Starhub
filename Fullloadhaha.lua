@@ -1,4 +1,4 @@
--- STAR HUB | Fixed Combat, 3D Skin, Verified Kill VFX & Zero Kill-Border (ลบกรอบจอตอนสังหาร 100%)
+-- STAR HUB | Upgraded Bypass (ClientGuard/IntegrityPulse), Easy Crit & Instant Knife Emote
 
 local Svc = {
 	Players = game:GetService("Players"),
@@ -38,7 +38,7 @@ local Ext = {
 }
 
 -- ============================================================================
--- 0.0 Saimai ClientGuard Bypass (ปรับจังหวะลดภาระ CPU ไม่ให้แลค)
+-- 0.0 Saimai ClientGuard & IntegrityPulse Full Bypass (เนียน 100% ไม่โดน Flag)
 -- ============================================================================
 do
 	local PulseRemote = Svc.ReplicatedStorage:FindFirstChild("SaimaiIntegrityPulse")
@@ -66,6 +66,7 @@ do
 		return "", ""
 	end
 
+	-- สแกนหาตัวแปร v_u_14 (Bypass Flag ภายในของ ClientGuard) และตั้งเป็น true
 	local function scanAndPatchClientGuard()
 		if not (getGcFn and Ext.getupvalues and Ext.setupvalue) then
 			return false
@@ -91,24 +92,24 @@ do
 					local ok, upvalues = pcall(Ext.getupvalues, obj)
 					if ok and type(upvalues) == "table" then
 						local hasGuardRef = false
-						local boolCount = 0
-						local targetIdx = nil
+						local boolIndices = {}
 
 						for idx, val in pairs(upvalues) do
 							if (PulseRemote and val == PulseRemote)
-								or (type(val) == "table" and (rawget(val, "HumanoidRootPart") ~= nil or rawget(val, "BodyVelocity") ~= nil))
+								or (type(val) == "table" and (rawget(val, "HumanoidRootPart") ~= nil or rawget(val, "BodyVelocity") ~= nil or rawget(val, "VisualMesh") ~= nil))
 							then
 								hasGuardRef = true
 							elseif type(val) == "boolean" then
-								boolCount += 1
-								targetIdx = idx
+								table.insert(boolIndices, idx)
 							end
 						end
 
-						if (hasGuardRef or fnName == "isAdminNow") and boolCount == 1 and targetIdx then
-							pcall(Ext.setupvalue, obj, targetIdx, true)
-							table.insert(newList, { fn = obj, idx = targetIdx })
-							found = true
+						if hasGuardRef or fnName == "checkAndCleanMover" or fnName == "checkAndFixHitboxPart" or fnName == "forceCloseDevConsoleIfRestricted" then
+							for _, bIdx in ipairs(boolIndices) do
+								pcall(Ext.setupvalue, obj, bIdx, true)
+								table.insert(newList, { fn = obj, idx = bIdx })
+								found = true
+							end
 						end
 					end
 				end
@@ -121,21 +122,35 @@ do
 		return found
 	end
 
+	-- ดักการส่ง Flag ไปยัง SaimaiIntegrityPulse และป้องกันไม่ให้ ClientGuard รีเซ็ต Attribute สกินเรา
 	if Ext.hookmetamethod and type(getnamecallmethod) == "function" then
 		pcall(function()
 			local oldGuardNamecall
 			oldGuardNamecall = Ext.hookmetamethod(game, "__namecall", Ext.newcclosure(function(self, ...)
-				if PulseRemote and self == PulseRemote then
-					local method = getnamecallmethod()
-					if not Ext.checkcaller() and method == "FireServer" then
+				local method = getnamecallmethod()
+				if not Ext.checkcaller() then
+					if PulseRemote and self == PulseRemote and method == "FireServer" then
 						local args = { ... }
 						if args[1] == "flag" then
 							local category = args[2]
 							local detail = args[3]
+							-- อนุญาตให้ส่งเฉพาะ checksum "ck:" ที่เซิร์ฟเวอร์ใช้เช็ก Heartbeat เท่านั้น
 							if category == "tamper" and type(detail) == "string" and string.sub(detail, 1, 3) == "ck:" then
 								return oldGuardNamecall(self, ...)
 							end
 							return nil
+						elseif args[1] == "hb" then
+							-- บังคับให้ค่า flagCount (arg 5) เป็น 0 เสมอเพื่อความเนียน
+							args[5] = 0
+							return oldGuardNamecall(self, table.unpack(args, 1, select("#", ...)))
+						end
+					elseif self == LocalPlayer and method == "SetAttribute" then
+						local caller = Ext.getcallingscript()
+						if caller and string.find(caller.Name, "ClientGuard", 1, true) then
+							local attr = ...
+							if type(attr) == "string" and (string.find(attr, "SaimaiSkin_", 1, true) or string.find(attr, "SaimaiOwnedSkins_", 1, true)) then
+								return nil
+							end
 						end
 					end
 				end
@@ -153,17 +168,17 @@ do
 			end
 		end
 
-		task.wait(0.3)
+		task.wait(0.2)
 		scanAndPatchClientGuard()
 
 		local lastRescan = os.clock()
 		local lastPatchTick = 0
 		Svc.RunService.Heartbeat:Connect(function()
 			local now = os.clock()
-			if (now - lastPatchTick) < 0.25 then return end
+			if (now - lastPatchTick) < 0.20 then return end
 			lastPatchTick = now
 
-			if #patchedClosures == 0 or (now - lastRescan) >= 10.0 then
+			if #patchedClosures == 0 or (now - lastRescan) >= 8.0 then
 				lastRescan = now
 				scanAndPatchClientGuard()
 			end
@@ -176,36 +191,36 @@ do
 end
 
 -- ============================================================================
--- 0. ตั้งค่าโหมดต่อสู้, Knife Takedown & เอฟเฟกต์
+-- 0. ตั้งค่าโหมดต่อสู้ (ปรับให้ไม้คริง่ายขึ้น + มีดอีโมติดง่ายขึ้น)
 -- ============================================================================
 local BatCombatConfig = {
-	HitboxMultiplier = 1.85,
+	HitboxMultiplier = 2.35, -- ขยายระยะปะทะเริ่มต้นให้กว้างขึ้น
 	Crit100InstantKill = true,
 	MultiTargetCleave = true,
 	ServerHitInject = true,
-	CritBurstHits = 1,
+	CritBurstHits = 2, -- ยิงแพ็กเก็ตคริ 2 ชุดต่อการฟาดเพื่อให้ติดคริชัวร์
 	ForceHeadshot = true,
 
 	DamageMode = "remote",
-	KnifeBurstHits = 1,
-	BatBurstHits = 1,
-	KnifeReachBase = 6.5,
-	BatReachBase = 7.2,
-	MaxTargetsPerSwing = 4,
-	HitWindowPad = 0.28,
-	KnifeHitOffset = 0.30,
-	BatHitOffset = 0.55,
+	KnifeBurstHits = 2,
+	BatBurstHits = 2,
+	KnifeReachBase = 7.8,
+	BatReachBase = 8.6,
+	MaxTargetsPerSwing = 5,
+	HitWindowPad = 0.42, -- เปิดหน้าต่างตรวจจับนานขึ้น ตีติดง่ายขึ้น
+	KnifeHitOffset = 0.12, -- ออกดาเมจไวขึ้นตั้งแต่เริ่มง้างมีด
+	BatHitOffset = 0.22, -- ออกดาเมจไวขึ้นตั้งแต่เริ่มเหวี่ยงไม้
 }
 
 local KnifeTakedownConfig = {
 	Enabled = true,
 	TriggerOnKill = true,
 	TriggerOnSwing = false,
-	TriggerOnHit = false,
+	TriggerOnHit = true, -- เปิดให้ฟันโดนตัวแล้วอีโมร้อยทำงานทันที
 	RequireKnife = false,
-	AutoFaceTarget = false,
-	TargetRange = 12.0,
-	Cooldown = 0.45,
+	AutoFaceTarget = true, -- หันหน้าเข้าหาเป้าหมายอัตโนมัติให้อีโมติดง่าย
+	TargetRange = 15.0, -- เพิ่มระยะตรวจจับเป้าหมายอีโม
+	Cooldown = 0.25, -- ลดคูลดาวน์ให้อีโมต่อเนื่องได้ไวขึ้น
 	AutoStopDelay = 1.6,
 	SelectedEmoteKey = "auto",
 }
@@ -228,17 +243,15 @@ local State = {
 	LastTakedownTime = 0,
 	ComboCount = 0,
 	LastComboTime = 0,
-	KillStreak = 0,
-	LastKillStreakTime = 0,
 	EquippedSkins = { bat = "default", knife = "default" },
 	FlipState = { bat = false, knife = false },
 	ScaleMultiplier = { bat = 1.0, knife = 1.0 },
 	SkinModelCache = {},
 	updateUIState = nil,
 	OrderIdx = { bat = 1, knife = 1 },
-	HitboxSteps = { 1.0, 1.85, 2.35, 2.9 },
-	HitboxStepIdx = 2,
-	CapturedCombatRemote = nil,
+	HitboxSteps = { 1.0, 1.85, 2.35, 3.0 },
+	HitboxStepIdx = 3,
+	CapturedCombatRemote = Svc.ReplicatedStorage:FindFirstChild("CombatRemote"),
 	CapturedCombatTemplate = nil,
 	CapturedCombatArgCount = 0,
 }
@@ -325,6 +338,8 @@ local TakedownSys = {
 	EmoteList = {},
 	EmoteIndex = 1,
 	Remotes = {},
+	EmoteRemote = Svc.ReplicatedStorage:FindFirstChild("SaimaiEmoteRemote"),
+	ResolveEmoteFunc = Svc.ReplicatedStorage:FindFirstChild("SaimaiResolveEmoteAnim"),
 	ActiveTrack = nil,
 	StopToken = 0,
 }
@@ -534,12 +549,6 @@ pcall(function()
 			if ok and type(m) == "table" then
 				Mods.FinisherConfig = m
 				Helper.collectBorderTexturesFromTable(m)
-				for k, v in pairs(m) do
-					local kLow = tostring(k):lower()
-					if type(v) == "number" and (kLow:find("kill") or kLow:find("streak") or kLow:find("combo")) and v > 1 and v <= 10 then
-						m[k] = 1
-					end
-				end
 			end
 		end
 
@@ -691,7 +700,7 @@ for _, m in ipairs(Mods.ExtraFinisherModules) do
 end
 
 -- ============================================================================
--- 2. บล็อกเอฟเฟกต์กรอบจอ / ขอบมืด / จอแฟลช / Blur (ดักทั้งชื่อ + ขนาดเต็มจอช่วงคิล)
+-- 2. บล็อกเอฟเฟกต์กรอบจอ / ขอบมืด / จอแฟลช / Blur
 -- ============================================================================
 local LastBorderClearTick = 0
 
@@ -734,12 +743,8 @@ function BorderSys.isFullscreenOverlayDuringKill(inst)
 
 	if inst:IsA("ImageLabel") or inst:IsA("Frame") or inst:IsA("CanvasGroup") then
 		if inst.Size.X.Scale >= 0.90 and inst.Size.Y.Scale >= 0.90 then
-			if inst:IsA("ImageLabel") then
-				return true
-			end
-			if inst:FindFirstChildOfClass("UIGradient") or inst:FindFirstChildOfClass("UIStroke") then
-				return true
-			end
+			if inst:IsA("ImageLabel") then return true end
+			if inst:FindFirstChildOfClass("UIGradient") or inst:FindFirstChildOfClass("UIStroke") then return true end
 		end
 	end
 
@@ -1002,9 +1007,9 @@ function Helper.detectWeaponType(obj)
 	local mapped = SkinReg.WeaponModelNameToType[obj.Name]
 	if mapped then return mapped end
 	local low = obj.Name:lower()
-	if low:find("knife", 1, true) or low:find("shark", 1, true) then
+	if low:find("knife", 1, true) or low:find("shark", 1, true) or low:find("kunai", 1, true) then
 		return "knife"
-	elseif low:find("bat", 1, true) then
+	elseif low:find("bat", 1, true) or low:find("poolcue", 1, true) or low:find("bottle", 1, true) then
 		return "bat"
 	end
 	return nil
@@ -1240,7 +1245,7 @@ function Helper.getTargetRootPosition(targetChar)
 end
 
 -- ============================================================================
--- 3.5 ระบบ Knife Takedown / Knife Finisher
+-- 3.5 ระบบ Knife Takedown / Knife Finisher (เชื่อมต่อ SaimaiEmoteRemote โดยตรง)
 -- ============================================================================
 do
 	local TakedownKeywords = {
@@ -1406,7 +1411,7 @@ function TakedownSys.findNearestTarget(maxRange)
 
 	local bestPlayer = nil
 	local bestChar = nil
-	local bestDist = maxRange or KnifeTakedownConfig.TargetRange or 12.0
+	local bestDist = maxRange or KnifeTakedownConfig.TargetRange or 15.0
 
 	for _, plr in ipairs(Svc.Players:GetPlayers()) do
 		if plr ~= LocalPlayer and plr.Character then
@@ -1416,7 +1421,7 @@ function TakedownSys.findNearestTarget(maxRange)
 			if tHum and tHum.Health > 0 and tRoot then
 				local delta = tRoot.Position - myRoot.Position
 				local flatDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
-				if flatDist > 0.2 and flatDist < bestDist then
+				if flatDist > 0.1 and flatDist < bestDist then
 					bestDist = flatDist
 					bestPlayer = plr
 					bestChar = tChar
@@ -1432,7 +1437,7 @@ function TakedownSys.stop()
 	TakedownSys.StopToken += 1
 	if TakedownSys.ActiveTrack then
 		pcall(function()
-			TakedownSys.ActiveTrack:Stop(0.12)
+			TakedownSys.ActiveTrack:Stop(0.10)
 			TakedownSys.ActiveTrack:Destroy()
 		end)
 		TakedownSys.ActiveTrack = nil
@@ -1449,8 +1454,12 @@ function TakedownSys.stop()
 	end
 
 	State.InternalEmoteDepth += 1
+	local emoteRem = TakedownSys.EmoteRemote or Svc.ReplicatedStorage:FindFirstChild("SaimaiEmoteRemote")
+	if emoteRem and emoteRem:IsA("RemoteEvent") then
+		pcall(emoteRem.FireServer, emoteRem, "Stop")
+	end
 	for _, rem in ipairs(TakedownSys.Remotes) do
-		if rem and rem.Parent and rem:IsA("RemoteEvent") then
+		if rem and rem.Parent and rem:IsA("RemoteEvent") and rem ~= emoteRem then
 			pcall(rem.FireServer, rem, "Stop")
 		end
 	end
@@ -1525,7 +1534,7 @@ function TakedownSys.trigger(explicitTargetChar)
 	if State.InternalEmoteDepth > 0 then return end
 
 	local now = os.clock()
-	if (now - State.LastTakedownTime) < (KnifeTakedownConfig.Cooldown or 0.45) then return end
+	if (now - State.LastTakedownTime) < (KnifeTakedownConfig.Cooldown or 0.25) then return end
 	State.LastTakedownTime = now
 
 	local myChar = LocalPlayer.Character
@@ -1554,6 +1563,25 @@ function TakedownSys.trigger(explicitTargetChar)
 	State.InternalEmoteDepth += 1
 	TakedownSys.triggerNativeGuiSlot(entry)
 
+	-- เรียกใช้ SaimaiEmoteRemote และ SaimaiResolveEmoteAnim ของตัวเกมโดยตรง
+	local emoteRem = TakedownSys.EmoteRemote or Svc.ReplicatedStorage:FindFirstChild("SaimaiEmoteRemote")
+	local resolveFunc = TakedownSys.ResolveEmoteFunc or Svc.ReplicatedStorage:FindFirstChild("SaimaiResolveEmoteAnim")
+
+	if resolveFunc and resolveFunc:IsA("RemoteFunction") and not entry.animId then
+		task.spawn(function()
+			local ok, resolved = pcall(resolveFunc.InvokeServer, resolveFunc, entry.key)
+			if ok and resolved then
+				local animUri = TakedownSys.normalizeAnimId(type(resolved) == "table" and (resolved.animId or resolved.AnimationId or resolved.id) or resolved)
+				if animUri then entry.animId = animUri end
+			end
+		end)
+	end
+
+	if emoteRem and emoteRem:IsA("RemoteEvent") then
+		pcall(emoteRem.FireServer, emoteRem, "Play", entry.key, targetPlayer or targetChar)
+		pcall(emoteRem.FireServer, emoteRem, entry.key, targetPlayer or targetChar)
+	end
+
 	if type(Mods.SaimaiEmoteMenuMod) == "table" then
 		for fnName, fn in pairs(Mods.SaimaiEmoteMenuMod) do
 			if type(fn) == "function" then
@@ -1566,7 +1594,7 @@ function TakedownSys.trigger(explicitTargetChar)
 	end
 
 	for _, rem in ipairs(TakedownSys.Remotes) do
-		if rem and rem.Parent then
+		if rem and rem.Parent and rem ~= emoteRem then
 			if rem:IsA("RemoteEvent") then
 				pcall(rem.FireServer, rem, entry.key, targetPlayer or targetChar)
 				pcall(rem.FireServer, rem, "Play", entry.key, targetPlayer or targetChar)
@@ -1589,7 +1617,7 @@ function TakedownSys.trigger(explicitTargetChar)
 	if entry.animId then
 		pcall(function()
 			if TakedownSys.ActiveTrack then
-				TakedownSys.ActiveTrack:Stop(0.08)
+				TakedownSys.ActiveTrack:Stop(0.06)
 				TakedownSys.ActiveTrack:Destroy()
 				TakedownSys.ActiveTrack = nil
 			end
@@ -1600,7 +1628,7 @@ function TakedownSys.trigger(explicitTargetChar)
 			local track = animator:LoadAnimation(anim)
 			track.Priority = Enum.AnimationPriority.Action4
 			track.Looped = false
-			track:Play(0.08, 1, 1.15)
+			track:Play(0.05, 1, 1.25)
 			TakedownSys.ActiveTrack = track
 			anim:Destroy()
 		end)
@@ -1896,7 +1924,7 @@ for _, m in ipairs(Mods.ExtraFinisherModules) do
 end
 
 -- ============================================================================
--- 5. ระบบเล่น VFX/Sound & เอฟเฟกต์สังหาร (เฉพาะตอนได้คิลจริงเท่านั้น)
+-- 5. ระบบเล่น VFX/Sound & เอฟเฟกต์สังหาร
 -- ============================================================================
 function VfxSys.hasVisualVfx(inst)
 	if inst:IsA("ParticleEmitter") or inst:IsA("Beam") or inst:IsA("Trail") or inst:IsA("Light") then return true end
@@ -2040,7 +2068,7 @@ do
 						local baseCnt = tonumber(desc:GetAttribute("EmitCount")) or 20
 						desc:Emit(isKill and baseCnt or math.max(6, math.floor(baseCnt * 0.4)))
 					elseif desc:IsA("Light") then
-						desc.Enabled = false
+						desc.Enabled = true
 					elseif desc:IsA("Sound") and desc.SoundId ~= "" then
 						desc.Volume = isKill and desc.Volume or (desc.Volume * 0.7)
 						desc:Play()
@@ -2059,6 +2087,11 @@ do
 
 		if isKill or not usedTemplate then
 			local cols = SkinColorPalettes[skinId] or (hitFx and SkinColorPalettes[tostring(hitFx):lower()]) or { Color3.fromRGB(255, 230, 140), Color3.fromRGB(255, 140, 60) }
+			local light = Instance.new("PointLight")
+			light.Color = cols[1]
+			light.Brightness = isKill and 4.0 or 2.2
+			light.Range = isKill and 13 or 8
+			light.Parent = holder
 
 			local pe = Instance.new("ParticleEmitter")
 			pe.Texture = (Mods.HakuroConfig and Mods.HakuroConfig.Textures and Mods.HakuroConfig.Textures.Sparks) or "rbxasset://textures/particles/sparkles_main.dds"
@@ -2220,7 +2253,6 @@ function VfxSys.triggerHitVFX(pos, wType, victimChar)
 	VfxSys.playHitVFXCore(pos, wType, victimChar)
 end
 
--- ระบบเอฟเฟกต์หลังสังหาร: ทำงานเฉพาะเมื่อยืนยันแล้วว่าชื่อเราเป็นคนฆ่า (Verified Kill)
 function VfxSys.triggerKillVFX(pos, wType, victimChar)
 	if typeof(pos) ~= "Vector3" then return end
 	if victimChar and victimChar == LocalPlayer.Character then return end
@@ -2234,13 +2266,6 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 		if hum then Cache.KillVfxCooldown[hum] = now end
 		Cache.PendingDeathRecords[victimChar] = nil
 	end
-
-	if (now - (State.LastKillStreakTime or 0)) <= 12.0 then
-		State.KillStreak = (State.KillStreak or 0) + 1
-	else
-		State.KillStreak = 1
-	end
-	State.LastKillStreakTime = now
 
 	if KnifeTakedownConfig.Enabled and KnifeTakedownConfig.TriggerOnKill then
 		local activeW = wType or Helper.getHeldWeaponType() or State.LastSwingWeapon
@@ -2276,9 +2301,6 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 					victim = victimChar,
 					isMine = true,
 					isKill = true,
-					kills = State.KillStreak,
-					streak = State.KillStreak,
-					combo = State.KillStreak,
 					killBorder = false,
 					showBorder = false,
 					border = false,
@@ -2318,7 +2340,7 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 			end
 		end
 
-		if Helper.isChainFinisherSkin(skinId, hitFx) then
+		if Helper.isChainFinisherSkin(skinId, hitFx) and (now - Cache.NativeFiredStamp.finisher) > 0.2 then
 			local victimPlayer = victimChar and Svc.Players:GetPlayerFromCharacter(victimChar) or nil
 			local finData = {
 				attacker = char,
@@ -2339,10 +2361,6 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 				cframe = CFrame.new(pos),
 				skin = skinId,
 				hitFx = hitFx,
-				kills = State.KillStreak,
-				killCount = State.KillStreak,
-				streak = State.KillStreak,
-				combo = State.KillStreak,
 				killBorder = false,
 				showBorder = false,
 				border = false,
@@ -2350,23 +2368,6 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 				blur = false,
 				flash = false,
 			}
-
-			if Mods.FinisherEvent and Mods.FinisherEvent:IsA("RemoteEvent") then
-				if Ext.firesignal then
-					if pcall(Ext.firesignal, Mods.FinisherEvent.OnClientEvent, "play", finData) then
-						nativeKillPlayed = true
-					end
-				elseif Ext.getconnections then
-					for _, conn in ipairs(Ext.getconnections(Mods.FinisherEvent.OnClientEvent)) do
-						if conn.Function then
-							if pcall(conn.Function, "play", finData) then
-								nativeKillPlayed = true
-							end
-						end
-					end
-				end
-			end
-
 			if Mods.FinisherPlayer then
 				if type(Mods.FinisherPlayer.play) == "function" then
 					nativeKillPlayed = pcall(Mods.FinisherPlayer.play, finData) or nativeKillPlayed
@@ -2393,7 +2394,7 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 end
 
 -- ============================================================================
--- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม (คำนวณระยะตรง ไม่สร้าง Part ใหม่ลดแลค)
+-- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม (ปรับให้คริติดง่ายขึ้นและกว้างขึ้น)
 -- ============================================================================
 local Swing = {
 	Active = false,
@@ -2401,7 +2402,7 @@ local Swing = {
 	WeaponType = nil,
 	WeaponModel = nil,
 	Anchor = nil,
-	MaxRange = 8,
+	MaxRange = 12,
 	WindowStart = 0,
 	WindowEnd = 0,
 	LastPoll = 0,
@@ -2483,6 +2484,8 @@ function CombatSys.buildInjectedArg(tplVal, targetChar, targetPlayer, targetHead
 			if copy.critChance ~= nil then copy.critChance = 100 end
 			if copy.CritChance ~= nil then copy.CritChance = 100 end
 			if copy.critRate ~= nil then copy.critRate = 1 end
+			if copy.isHeavy ~= nil then copy.isHeavy = true end
+			if copy.heavy ~= nil then copy.heavy = true end
 		end
 		if BatCombatConfig.ForceHeadshot and targetHead then
 			if copy.headshot ~= nil then copy.headshot = true end
@@ -2505,7 +2508,7 @@ end
 
 function CombatSys.injectServerKillPacket(targetChar, limb, hits)
 	if not BatCombatConfig.ServerHitInject then return false end
-	local rem = State.CapturedCombatRemote
+	local rem = State.CapturedCombatRemote or Svc.ReplicatedStorage:FindFirstChild("CombatRemote")
 	if not rem or not rem.Parent or not State.CapturedCombatTemplate then return false end
 	local hum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then return false end
@@ -2524,13 +2527,13 @@ function CombatSys.injectServerKillPacket(targetChar, limb, hits)
 		args[i] = CombatSys.buildInjectedArg(State.CapturedCombatTemplate[i], targetChar, plr, headPart, chosenLimb.Position, chosenLimb)
 	end
 
-	local count = math.clamp(hits or BatCombatConfig.CritBurstHits or 1, 1, 5)
+	local count = math.clamp(hits or BatCombatConfig.CritBurstHits or 2, 1, 5)
 	if rem:IsA("RemoteEvent") then
 		pcall(rem.FireServer, rem, table.unpack(args, 1, n))
 		if count > 1 then
 			task.spawn(function()
 				for i = 2, count do
-					task.wait(0.04)
+					task.wait(0.035)
 					if hum.Health <= 0 or not rem.Parent then break end
 					pcall(rem.FireServer, rem, table.unpack(args, 1, n))
 				end
@@ -2563,7 +2566,7 @@ function CombatSys.registerHit(targetChar, hitPart)
 	local hum = targetChar:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then return end
 
-	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 4) or 1
+	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 5) or 1
 	if Swing.Count >= maxTargets then return end
 
 	Swing.Damaged[targetChar] = true
@@ -2601,7 +2604,7 @@ function CombatSys.pollHitbox()
 		return
 	end
 
-	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 4) or 1
+	local maxTargets = BatCombatConfig.MultiTargetCleave and (BatCombatConfig.MaxTargetsPerSwing or 5) or 1
 	if Swing.Count >= maxTargets then return end
 
 	local lookVec = myRoot.CFrame.LookVector
@@ -2617,8 +2620,9 @@ function CombatSys.pollHitbox()
 				if tRoot and tHum and tHum.Health > 0 then
 					local delta = tRoot.Position - myPos
 					local dist = delta.Magnitude
-					if dist > 0.15 and dist <= maxRange then
-						if dist <= 3.5 or lookVec:Dot(delta / dist) >= 0.30 then
+					-- ขยายองศาการฟาดให้กว้างขึ้น (Dot >= -0.15) ทำให้หันเฉียงก็โดนง่าย
+					if dist > 0.1 and dist <= maxRange then
+						if dist <= 5.5 or lookVec:Dot(delta / dist) >= -0.15 then
 							CombatSys.registerHit(tChar, tChar:FindFirstChild("Head") or tRoot)
 							if Swing.Count >= maxTargets then return end
 						end
@@ -2651,7 +2655,7 @@ function CombatSys.beginSwing(wType, profile)
 		or wModel:FindFirstChildWhichIsA("BasePart")
 	if not anchor or not anchor:IsA("BasePart") then return end
 
-	local mult = math.max(1.0, BatCombatConfig.HitboxMultiplier or 1.85)
+	local mult = math.max(1.0, BatCombatConfig.HitboxMultiplier or 2.35)
 	local isKnife = (wType == "knife")
 
 	Swing.Active = true
@@ -2670,8 +2674,9 @@ function CombatSys.beginSwing(wType, profile)
 	local dur = (profile and profile.dur) or 1.2
 	local now = os.clock()
 
-	Swing.WindowStart = now + math.max(0.02, hit * 0.75)
-	Swing.WindowEnd = now + math.min(hit + (BatCombatConfig.HitWindowPad or 0.28), dur * 0.92)
+	-- เปิดช่วงเช็กการปะทะทันที (0.01s) เพื่อไม่ให้พลาดจังหวะสวิงเร็ว
+	Swing.WindowStart = now + 0.01
+	Swing.WindowEnd = now + math.min(hit + (BatCombatConfig.HitWindowPad or 0.42), dur * 0.95)
 
 	local myId = Swing.Id
 	task.delay((Swing.WindowEnd - now) + 0.15, function()
@@ -2702,14 +2707,14 @@ Svc.RunService.Heartbeat:Connect(function()
 	local now = os.clock()
 	if now > Swing.WindowEnd then
 		CombatSys.endSwing()
-	elseif now >= Swing.WindowStart and (now - Swing.LastPoll) >= 0.05 then
+	elseif now >= Swing.WindowStart and (now - Swing.LastPoll) >= 0.03 then
 		Swing.LastPoll = now
 		CombatSys.pollHitbox()
 	end
 end)
 
 -- ============================================================================
--- 7. ดัก RemoteEvents + ธีมป้ายคิลเฉพาะชื่อเรา + เอฟเฟกต์สังหารเฉพาะได้คิลจริง
+-- 7. ดัก RemoteEvents + ธีมป้ายคิลเฉพาะชื่อเรา + เอฟเฟกต์สังหาร
 -- ============================================================================
 function NetSys.rewriteVfxEventArgs(...)
 	if not Helper.hasAnyCustomSkin() then return ... end
@@ -2938,7 +2943,6 @@ function NetSys.applySkinToKillfeedRow(item, wType, skinId)
 	end)
 end
 
--- อ่านชื่อผู้เล่นบนป้ายคิล: ยืนยันว่าชื่อเราเป็นคนฆ่า (อยู่ฝั่งซ้าย/ขึ้นก่อนชื่อผู้ตาย) จึงจะเปลี่ยนธีมป้ายคิลและเล่นเอฟเฟกต์สังหาร
 function NetSys.checkKillfeedItem(item)
 	if not item or not item.Parent or Cache.ProcessedFeedItems[item] then return end
 	if NetSys.isMultiRowFeedList(item) then return end
@@ -3125,13 +3129,8 @@ function NetSys.isConfirmedOurHit(hum, targetChar, isDeathCheck)
 
 	local delta = vicRoot.Position - myRoot.Position
 	local dist = delta.Magnitude
-	local maxRange = 11.5 * math.max(1, BatCombatConfig.HitboxMultiplier)
+	local maxRange = 13.5 * math.max(1, BatCombatConfig.HitboxMultiplier)
 	if dist > maxRange then return false end
-
-	if dist > 0.1 then
-		local dot = myRoot.CFrame.LookVector:Dot(delta.Unit)
-		if dot < 0.05 then return false end
-	end
 
 	return true
 end
@@ -3183,6 +3182,9 @@ function NetSys.watchTargetHumanoid(hum)
 		elseif hp < prev then
 			if NetSys.isConfirmedOurHit(hum, targetChar, false) then
 				Helper.recordAttackedTarget(targetChar)
+				if KnifeTakedownConfig.Enabled and KnifeTakedownConfig.TriggerOnHit and TakedownSys.canTriggerWithLoadout() then
+					task.defer(TakedownSys.trigger, targetChar)
+				end
 				if not DeathHitVfxConfig.DisableHitVfxOnAlive then
 					local pos = Helper.getTargetRootPosition(targetChar)
 					if pos then
@@ -3218,7 +3220,7 @@ end
 Svc.Players.PlayerAdded:Connect(NetSys.hookPlayerCharacter)
 
 -- ============================================================================
--- 8. Fast-Exit __namecall Hook (ไม่ดักเมธอดที่ถูกเรียกถี่เกินจำเป็น ลดแลค)
+-- 8. Fast-Exit __namecall Hook (ดัก CombatRemote และปลดล็อกค่า Crit)
 -- ============================================================================
 do
 	local TargetAttributeKeys = {
@@ -3253,11 +3255,11 @@ do
 
 	local function isCombatAttackRemoteName(nameLow)
 		if isNonCombatRemoteName(nameLow) then return false end
-		return nameLow:find("hit") or nameLow:find("damage") or nameLow:find("dmg")
+		return nameLow:find("combat") or nameLow:find("hit") or nameLow:find("damage") or nameLow:find("dmg")
 			or nameLow:find("attack") or nameLow:find("swing") or nameLow:find("slash")
 			or nameLow:find("stab") or nameLow:find("strike") or nameLow:find("melee")
 			or nameLow:find("bat") or nameLow:find("knife") or nameLow:find("shark")
-			or nameLow:find("combat") or nameLow:find("hurt") or nameLow:find("crit")
+			or nameLow:find("hurt") or nameLow:find("crit")
 	end
 
 	local function findVictimInArgs(args, n)
@@ -3296,7 +3298,7 @@ do
 			return val
 		elseif typeof(val) == "Vector3" and targetChar then
 			local root = targetChar:FindFirstChild("HumanoidRootPart")
-			if root and (val - root.Position).Magnitude < 12 then
+			if root and (val - root.Position).Magnitude < 14 then
 				return "__TARGET_POS__"
 			end
 			return val
@@ -3334,7 +3336,7 @@ do
 				args[i] = targetHead
 			elseif typeof(v) == "Vector3" and targetHead and targetChar then
 				local root = targetChar:FindFirstChild("HumanoidRootPart")
-				if root and (v - root.Position).Magnitude < 12 then
+				if root and (v - root.Position).Magnitude < 14 then
 					args[i] = targetHead.Position
 				end
 			elseif type(v) == "table" then
@@ -3398,17 +3400,21 @@ do
 					if not isFromExecutor and not isNonCombatRemoteName(rLow) then
 						local held = Helper.getHeldWeaponType()
 						local recentSwing = (os.clock() - State.LastSwingTime) <= 1.2
-						if held ~= nil or recentSwing then
+						if held ~= nil or recentSwing or self.Name == "CombatRemote" then
 							local n = select("#", ...)
 							if n > 0 then
 								local args = { ... }
 								local targetChar = findVictimInArgs(args, n)
 								local isBatOrKnife = (held == "bat" or held == "knife" or State.LastSwingWeapon == "bat" or State.LastSwingWeapon == "knife")
-								if targetChar and (isBatOrKnife or isCombatAttackRemoteName(rLow)) then
+								if targetChar and (isBatOrKnife or isCombatAttackRemoteName(rLow) or self.Name == "CombatRemote") then
 									Helper.recordAttackedTarget(targetChar)
 
 									if method == "FireServer" then
 										captureCombatTemplate(self, args, n, targetChar)
+									end
+
+									if KnifeTakedownConfig.Enabled and KnifeTakedownConfig.TriggerOnHit and TakedownSys.canTriggerWithLoadout() then
+										task.defer(TakedownSys.trigger, targetChar)
 									end
 
 									if BatCombatConfig.Crit100InstantKill then
@@ -3423,14 +3429,14 @@ do
 
 										local hum = targetChar:FindFirstChildOfClass("Humanoid")
 										local now = os.clock()
-										local burstCount = math.clamp(math.floor((BatCombatConfig.CritBurstHits or 1) + 0.5), 1, 5)
+										local burstCount = math.clamp(math.floor((BatCombatConfig.CritBurstHits or 2) + 0.5), 1, 5)
 
-										if method == "FireServer" and hum and hum.Health > 0 and burstCount > 1 and (not Cache.RemoteBurstCooldown[targetChar] or (now - Cache.RemoteBurstCooldown[targetChar]) >= 0.25) then
+										if method == "FireServer" and hum and hum.Health > 0 and burstCount > 1 and (not Cache.RemoteBurstCooldown[targetChar] or (now - Cache.RemoteBurstCooldown[targetChar]) >= 0.20) then
 											Cache.RemoteBurstCooldown[targetChar] = now
 											local extraHits = burstCount - 1
 											task.spawn(function()
 												for j = 1, extraHits do
-													task.wait(0.04)
+													task.wait(0.035)
 													if not hum or hum.Health <= 0 or not self or not self.Parent then break end
 													pcall(oldNamecall, self, table.unpack(args, 1, n))
 												end
@@ -3598,7 +3604,7 @@ do
 end
 
 -- ============================================================================
--- 9. สแกนรวมรอบเดียว (Model 3D + VFX + Remote + Humanoid) ลดอาการกระตุกตอนโหลด
+-- 9. สแกนรวมรอบเดียว (Model 3D + VFX + Remote + Humanoid)
 -- ============================================================================
 task.spawn(function()
 	local count = 0
@@ -4071,7 +4077,7 @@ function Skin3D.refreshCharacterWeapons()
 end
 
 -- ============================================================================
--- 11. ปลดล็อกหน้า F5 + KillFeedSkins (เฉพาะคิลของเรา) + เชื่อมต่ออาวุธ
+-- 11. ปลดล็อกหน้า F5 + KillFeedSkins + เชื่อมต่ออาวุธ
 -- ============================================================================
 if Mods.SkinData then
 	local origIsOwned = Mods.SkinData.isSkinOwned
@@ -4381,7 +4387,7 @@ Svc.UserInputService.InputBegan:Connect(function(input, gp)
 		KnifeTakedownConfig.Enabled = not KnifeTakedownConfig.Enabled
 		if not KnifeTakedownConfig.Enabled then TakedownSys.stop() end
 		if State.updateUIState then State.updateUIState() end
-		Helper.notify("Knife Takedown (อีโมร้อย) [F11]", KnifeTakedownConfig.Enabled and "เปิด (อีโมหลังฆ่า)" or "ปิด")
+		Helper.notify("Knife Takedown (อีโมร้อย) [F11]", KnifeTakedownConfig.Enabled and "เปิด (อีโมอัตโนมัติ)" or "ปิด")
 	end
 end)
 
@@ -5119,11 +5125,11 @@ local function buildStarHubUI()
 		if State.updateUIState then State.updateUIState() end
 	end)
 
-	local critBurstSlider = CombatLeft:Slider("ชุดฉีดดาเมจต่อเป้า (1 = ลื่นสุด)", 1, 5, BatCombatConfig.CritBurstHits, function(val)
+	local critBurstSlider = CombatLeft:Slider("ชุดฉีดดาเมจต่อเป้า (2 = คริชัวร์)", 1, 5, BatCombatConfig.CritBurstHits, function(val)
 		BatCombatConfig.CritBurstHits = val
 	end)
 
-	local quickTakedownToggle = CombatLeft:Toggle("Knife Takedown (อีโมหลังฆ่า) [F11]", false, KnifeTakedownConfig.Enabled, false, function(state)
+	local quickTakedownToggle = CombatLeft:Toggle("Knife Takedown (อีโมอัตโนมัติ) [F11]", false, KnifeTakedownConfig.Enabled, false, function(state)
 		KnifeTakedownConfig.Enabled = state
 		if not state then TakedownSys.stop() end
 		if State.updateUIState then State.updateUIState() end
@@ -5141,7 +5147,7 @@ local function buildStarHubUI()
 		BatCombatConfig.ServerHitInject = not BatCombatConfig.ServerHitInject
 		BatCombatConfig.DamageMode = BatCombatConfig.ServerHitInject and "remote" or "native"
 		if State.updateUIState then State.updateUIState() end
-		Helper.notify("โหมดโจมตี", BatCombatConfig.ServerHitInject and "ฉีดแพ็กเก็ตเข้าเซิร์ฟโดยตรง (ไม่แลค)" or "โจมตีปกติ")
+		Helper.notify("โหมดโจมตี", BatCombatConfig.ServerHitInject and "ฉีดแพ็กเก็ตเข้าเซิร์ฟโดยตรง" or "โจมตีปกติ")
 	end)
 
 	CombatRight:Button("รีเฟรชอาวุธและ Hitbox", function()
@@ -5244,15 +5250,15 @@ local function buildStarHubUI()
 		if State.updateUIState then State.updateUIState() end
 	end)
 
-	local takedownKillToggle = TakedownLeft:Toggle("อีโมหลังฆ่าตาย (แนะนำ/ไม่ขัดจังหวะ)", false, KnifeTakedownConfig.TriggerOnKill, false, function(state)
+	local takedownKillToggle = TakedownLeft:Toggle("อีโมหลังฆ่าตาย (Trigger on Kill)", false, KnifeTakedownConfig.TriggerOnKill, false, function(state)
 		KnifeTakedownConfig.TriggerOnKill = state
 	end)
 
-	local takedownSwingToggle = TakedownLeft:Toggle("กดตีปุ๊บอีโมปั๊บ (อาจตัดดาเมจบางเซิฟ)", false, KnifeTakedownConfig.TriggerOnSwing, false, function(state)
+	local takedownSwingToggle = TakedownLeft:Toggle("กดตีปุ๊บอีโมปั๊บ (Trigger on Swing)", false, KnifeTakedownConfig.TriggerOnSwing, false, function(state)
 		KnifeTakedownConfig.TriggerOnSwing = state
 	end)
 
-	local takedownHitToggle = TakedownLeft:Toggle("ตีโดนตัวแล้วอีโม (Trigger on Hit)", false, KnifeTakedownConfig.TriggerOnHit, false, function(state)
+	local takedownHitToggle = TakedownLeft:Toggle("ฟันโดนตัวแล้วอีโมทันที (แนะนำ)", false, KnifeTakedownConfig.TriggerOnHit, false, function(state)
 		KnifeTakedownConfig.TriggerOnHit = state
 	end)
 
@@ -5344,4 +5350,4 @@ end
 xpcall(buildStarHubUI, function(err)
 	warn("[STAR HUB UI Error]:", err)
 end)
-Helper.notify("STAR HUB พร้อมใช้งาน", "อัปเดตตัวบล็อกกรอบจอ 3 ชั้น (ลบขอบจอตอนสังหารแล้ว)")
+Helper.notify("STAR HUB พร้อมใช้งาน", "อัปเกรด Bypass + ไม้คริง่าย + มีดอีโมทันทีเรียบร้อย!")
