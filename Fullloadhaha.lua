@@ -38,7 +38,7 @@ local Ext = {
 }
 
 -- ============================================================================
--- 0.0 Saimai ClientGuard & IntegrityPulse Bypass (ปรับปรุงลดอาการกระตุก)
+-- 0.0 Saimai ClientGuard & IntegrityPulse Bypass
 -- ============================================================================
 do
 	local PulseRemote = Svc.ReplicatedStorage:FindFirstChild("SaimaiIntegrityPulse")
@@ -193,18 +193,17 @@ do
 end
 
 -- ============================================================================
--- 0. ตั้งค่าโหมดต่อสู้ (เริ่มต้นเป็น ปิด ทั้งหมด เพื่อให้ผู้ใช้กดเปิดเอง)
+-- 0. ตั้งค่าโหมดต่อสู้
 -- ============================================================================
 local BatCombatConfig = {
-	HitboxMultiplier = 1.0, -- ตัวคูณระยะไม้/มีด (ปรับได้ 1-100)
-	BatBurstHits = 10, -- ★ ค่าไม้: จำนวนครั้งที่ลั่นต่อการตี 1 ครั้ง (ปรับได้ 1-100)
-	Crit100InstantKill = false, -- เริ่มต้น: ปิด
-	MultiTargetCleave = false, -- เริ่มต้น: ปิด
-	ServerHitInject = false, -- เริ่มต้น: ปิด
+	HitboxMultiplier = 1.0,
+	BatBurstHits = 10,
+	Crit100InstantKill = false,
+	MultiTargetCleave = false,
+	ServerHitInject = false,
 	CritBurstHits = 3,
-	ForceHeadshot = false, -- เริ่มต้น: ปิด
+	ForceHeadshot = false,
 
-	-- ระบบล็อกหัวตอนตี (หันตัวล็อกเป้าอย่างเดียว ไม่ดึงกล้อง)
 	HeadLockOnSwing = false,
 	HeadLockRange = 18.0,
 	HeadLockDuration = 0.40,
@@ -221,10 +220,10 @@ local BatCombatConfig = {
 }
 
 local KnifeTakedownConfig = {
-	Enabled = false, -- เริ่มต้น: ปิด
-	TriggerOnKill = false, -- เริ่มต้น: ปิด
-	TriggerOnSwing = false, -- เริ่มต้น: ปิด
-	TriggerOnHit = false, -- เริ่มต้น: ปิด
+	Enabled = false,
+	TriggerOnKill = false,
+	TriggerOnSwing = false,
+	TriggerOnHit = false,
 	RequireKnife = false,
 	AutoFaceTarget = true,
 	TargetRange = 16.0,
@@ -258,8 +257,8 @@ local State = {
 	updateUIState = nil,
 	OrderIdx = { bat = 1, knife = 1 },
 	HitboxSteps = { 1.0, 2.0, 2.65, 3.3 },
-	HitboxStepIdx = 1, -- เริ่มต้นที่ x1.0 (ปิดการขยาย)
-	HitboxSaved = 100, -- ★ ค่าระยะไม้ที่ผู้ใช้ลากล่าสุด (F3 เปิด/ปิดจะสลับกับค่านี้)
+	HitboxStepIdx = 1,
+	HitboxSaved = 100,
 	CapturedCombatRemote = Svc.ReplicatedStorage:FindFirstChild("CombatRemote"),
 	CapturedCombatTemplate = nil,
 	CapturedCombatArgCount = 0,
@@ -268,7 +267,7 @@ local State = {
 	ConjuredSkins = { bat = {}, knife = {} },
 	AuraEnabled = true,
 	AuraObjects = {},
-	ConjureDepth = 0,
+	InConjure = false,
 }
 
 local Cache = {
@@ -308,6 +307,7 @@ local Mods = {
 	SkinData = nil,
 	SkinHitFx = nil,
 	FivemSkinFx = nil,
+	XmasSkinFx = nil,
 	KillFeedSkins = nil,
 	SaimaiWeaponMeshData = nil,
 	SaimaiWeaponModels = Svc.ReplicatedStorage:FindFirstChild("SaimaiWeaponModels"),
@@ -335,7 +335,7 @@ local Helper = {}
 local BorderSys = {}
 local SkinReg = {
 	WeaponOrders = {
-		bat = { "default", "firered", "purple", "y2k", "chicken", "stlsaimai", "shadowchain", "hakuro" },
+		bat = { "default", "firered", "purple", "y2k", "chicken", "stlsaimai", "shadowchain", "hakuro", "xmassnow" },
 		knife = { "default", "firered", "purple", "y2k", "hakuro" },
 	},
 	WeaponModelNameToType = {
@@ -345,10 +345,40 @@ local SkinReg = {
 	AllOwnedStrByWeapon = {},
 	KnownSkinKeywordsMap = {
 		firered = true, purple = true, y2k = true, chicken = true,
-		stlsaimai = true, shadowchain = true, fm_cursedchain = true, cursedchain = true, hakuro = true,
+		stlsaimai = true, shadowchain = true, fm_cursedchain = true, cursedchain = true,
+		hakuro = true, xmassnow = true, xmas = true,
 	},
 	KnownSkinKeywords = {},
 }
+
+-- สกิน FX ล้วน (ไม่มีโมเดล มีแต่เอฟเฟกต์) จาก FivemSkinFx
+local FxOnlyOrder = {
+	"fm_bbg10", "fm_bbg11", "fm_bbg12", "fm_8bit", "fm_bape", "fm_byou", "fm_scepter",
+	"fm_gdragon", "fm_pride", "fm_duck", "fm_cat", "fm_thunder", "fm_rgb", "fm_dino", "fm_cutestar",
+}
+local FxOnlySkins = {}
+for _, id in ipairs(FxOnlyOrder) do FxOnlySkins[id] = true end
+
+-- ชื่อ mesh จริงของเกม (จาก ClientGuard v_u_226)
+local SkinMeshNames = {
+	bat = {
+		firered = "Firered_Poolcue",
+		purple = "Purple_Poolcue",
+		y2k = "DzY2k_Poolcue",
+		chicken = "RubberChicken_Poolcue",
+		stlsaimai = "StlSaimai_Poolcue",
+		shadowchain = "ShadowChain_Poolcue",
+		hakuro = "Hakuro_Poolcue",
+		xmassnow = "XmasSnow_Poolcue",
+	},
+	knife = {
+		firered = "Firered_Bottle",
+		purple = "Purple_Bottle",
+		y2k = "DzY2k_Bottle",
+		hakuro = "Hakuro_Kunai",
+	},
+}
+
 local TakedownSys = {
 	EmoteList = {},
 	EmoteIndex = 1,
@@ -531,6 +561,12 @@ pcall(function()
 	if fivemMod and fivemMod:IsA("ModuleScript") then
 		Mods.FivemSkinFx = require(fivemMod)
 		Helper.collectBorderTexturesFromTable(Mods.FivemSkinFx)
+	end
+
+	local xmasMod = Mods.RainbowUI and Mods.RainbowUI:FindFirstChild("XmasSkinFx")
+	if xmasMod and xmasMod:IsA("ModuleScript") then
+		local ok, m = pcall(require, xmasMod)
+		if ok and type(m) == "table" then Mods.XmasSkinFx = m end
 	end
 
 	local kfSkinsMod = Svc.ReplicatedStorage:FindFirstChild("KillFeedSkins")
@@ -716,7 +752,7 @@ for _, m in ipairs(Mods.ExtraFinisherModules) do
 end
 
 -- ============================================================================
--- 2. บล็อกเอฟเฟกต์กรอบจอ / ขอบมืด / จอแฟลช / Blur (แบบเบาเครื่อง)
+-- 2. บล็อกเอฟเฟกต์กรอบจอ
 -- ============================================================================
 local LastBorderClearTick = 0
 
@@ -936,7 +972,7 @@ workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 end)
 
 -- ============================================================================
--- 3. Dynamic Skin Registry + ตัวเช็กชื่อผู้เล่น
+-- 3. Dynamic Skin Registry
 -- ============================================================================
 if Mods.WeaponSkins and type(Mods.WeaponSkins.Weapons) == "table" then
 	for wType, wData in pairs(Mods.WeaponSkins.Weapons) do
@@ -981,15 +1017,27 @@ if Mods.WeaponSkins and type(Mods.WeaponSkins.Weapons) == "table" then
 		end
 		if #list > 0 then
 			SkinReg.WeaponOrders[wType] = list
-			SkinReg.AllOwnedStrByWeapon[wType] = table.concat(list, ",")
 		end
 	end
 end
 
-for wType, list in pairs(SkinReg.WeaponOrders) do
-	if not SkinReg.AllOwnedStrByWeapon[wType] then
-		SkinReg.AllOwnedStrByWeapon[wType] = table.concat(list, ",")
+-- ลงทะเบียนสกิน FX ล้วน
+for _, id in ipairs(FxOnlyOrder) do
+	for _, wType in ipairs({ "bat", "knife" }) do
+		local list = SkinReg.WeaponOrders[wType]
+		if list then
+			local exists = false
+			for _, v in ipairs(list) do
+				if v == id then exists = true break end
+			end
+			if not exists then table.insert(list, id) end
+		end
 	end
+	SkinReg.KnownSkinKeywordsMap[id] = true
+end
+
+for wType, list in pairs(SkinReg.WeaponOrders) do
+	SkinReg.AllOwnedStrByWeapon[wType] = table.concat(list, ",")
 end
 
 for kw in pairs(SkinReg.KnownSkinKeywordsMap) do
@@ -1182,6 +1230,7 @@ end
 function Helper.getEquippedHitFx(wType)
 	local sid = State.EquippedSkins[wType]
 	if not sid or sid == "default" then return nil end
+	if FxOnlySkins[sid] then return sid end
 	local spec = Helper.getWeaponSpec(wType, sid)
 	if spec then
 		if type(spec.HitFx) == "string" and spec.HitFx ~= "" then return spec.HitFx end
@@ -1189,6 +1238,8 @@ function Helper.getEquippedHitFx(wType)
 		if type(spec.Fx) == "string" and spec.Fx ~= "" then return spec.Fx end
 	end
 	if sid == "shadowchain" then return "fm_cursedchain" end
+	if sid == "hakuro" then return "hk_hakuro" end
+	if sid == "xmassnow" then return "xmas" end
 	return sid
 end
 
@@ -1224,7 +1275,7 @@ function Helper.getActiveWeaponType()
 end
 
 function Helper.isHakuroSkin(skinId, hitFx)
-	return skinId == "hakuro" or hitFx == "hakuro"
+	return skinId == "hakuro" or hitFx == "hakuro" or hitFx == "hk_hakuro"
 end
 
 function Helper.isChainFinisherSkin(skinId, hitFx)
@@ -1249,7 +1300,7 @@ function Helper.getTargetRootPosition(targetChar)
 end
 
 -- ============================================================================
--- 3.5 ระบบ Knife Takedown / Knife Finisher
+-- 3.5 ระบบ Knife Takedown
 -- ============================================================================
 do
 	local TakedownKeywords = {
@@ -1661,7 +1712,7 @@ function TakedownSys.canTriggerWithLoadout()
 end
 
 -- ============================================================================
--- 4. ตัวคัดกรองฝั่งคนตี vs คนโดนตี + หุ้มโมดูล VFX & CursedChainFinisher
+-- 4. ตัวคัดกรองฝั่งคนตี vs คนโดนตี + หุ้มโมดูล VFX
 -- ============================================================================
 do
 	local ExplicitAttackerFields = {
@@ -2020,105 +2071,126 @@ function VfxSys.invokeModuleByRole(mod, roleKeywords, ...)
 	return called
 end
 
-do
-	local SkinColorPalettes = {
-		firered = { Color3.fromRGB(255, 65, 25), Color3.fromRGB(255, 210, 60) },
-		purple = { Color3.fromRGB(170, 60, 255), Color3.fromRGB(235, 160, 255) },
-		y2k = { Color3.fromRGB(255, 100, 205), Color3.fromRGB(115, 225, 255) },
-		chicken = { Color3.fromRGB(255, 215, 50), Color3.fromRGB(255, 140, 25) },
-		stlsaimai = { Color3.fromRGB(110, 240, 255), Color3.fromRGB(255, 120, 225) },
-		hakuro = { Color3.fromRGB(240, 245, 255), Color3.fromRGB(185, 165, 255) },
-		shadowchain = { Color3.fromRGB(235, 35, 55), Color3.fromRGB(145, 25, 45) },
-		fm_cursedchain = { Color3.fromRGB(235, 35, 55), Color3.fromRGB(145, 25, 45) },
-	}
+local VfxPalette = {
+	firered = { Color3.fromRGB(255, 65, 25), Color3.fromRGB(255, 210, 60) },
+	purple = { Color3.fromRGB(170, 60, 255), Color3.fromRGB(235, 160, 255) },
+	y2k = { Color3.fromRGB(255, 100, 205), Color3.fromRGB(115, 225, 255) },
+	chicken = { Color3.fromRGB(255, 215, 50), Color3.fromRGB(255, 140, 25) },
+	stlsaimai = { Color3.fromRGB(110, 240, 255), Color3.fromRGB(255, 120, 225) },
+	hakuro = { Color3.fromRGB(240, 245, 255), Color3.fromRGB(185, 165, 255) },
+	hk_hakuro = { Color3.fromRGB(240, 245, 255), Color3.fromRGB(185, 165, 255) },
+	shadowchain = { Color3.fromRGB(235, 35, 55), Color3.fromRGB(145, 25, 45) },
+	fm_cursedchain = { Color3.fromRGB(235, 35, 55), Color3.fromRGB(145, 25, 45) },
+	xmassnow = { Color3.fromRGB(230, 40, 60), Color3.fromRGB(255, 240, 240) },
+	xmas = { Color3.fromRGB(230, 40, 60), Color3.fromRGB(255, 240, 240) },
+	fm_duck = { Color3.fromRGB(255, 225, 110), Color3.fromRGB(255, 250, 200) },
+	fm_cat = { Color3.fromRGB(255, 160, 200), Color3.fromRGB(255, 230, 245) },
+	fm_thunder = { Color3.fromRGB(120, 200, 255), Color3.fromRGB(220, 245, 255) },
+	fm_rgb = { Color3.fromRGB(200, 120, 255), Color3.fromRGB(120, 255, 220) },
+	fm_dino = { Color3.fromRGB(240, 240, 240), Color3.fromRGB(190, 190, 190) },
+	fm_cutestar = { Color3.fromRGB(255, 225, 140), Color3.fromRGB(255, 255, 220) },
+	fm_bape = { Color3.fromRGB(255, 170, 90), Color3.fromRGB(255, 240, 200) },
+	fm_byou = { Color3.fromRGB(100, 220, 255), Color3.fromRGB(220, 250, 255) },
+	fm_scepter = { Color3.fromRGB(255, 150, 200), Color3.fromRGB(255, 225, 240) },
+	fm_gdragon = { Color3.fromRGB(255, 220, 140), Color3.fromRGB(255, 250, 210) },
+	fm_pride = { Color3.fromRGB(255, 120, 200), Color3.fromRGB(140, 220, 255) },
+	fm_8bit = { Color3.fromRGB(80, 200, 255), Color3.fromRGB(255, 120, 120) },
+	fm_bbg10 = { Color3.fromRGB(255, 160, 200), Color3.fromRGB(255, 225, 240) },
+	fm_bbg11 = { Color3.fromRGB(90, 160, 255), Color3.fromRGB(200, 230, 255) },
+	fm_bbg12 = { Color3.fromRGB(255, 100, 70), Color3.fromRGB(255, 210, 160) },
+}
 
-	function VfxSys.emitServerVfxBurst(pos, skinId, hitFx, isKill)
-		local holder = Instance.new("Part")
-		holder.Name = isKill and "SaimaiVerifiedKillVfx" or "SaimaiVerifiedHitVfx"
-		holder.Size = Vector3.new(0.2, 0.2, 0.2)
-		holder.CFrame = CFrame.new(pos)
-		holder.Anchored = true
-		holder.CanCollide = false
-		holder.CanTouch = false
-		holder.CanQuery = false
-		holder.Transparency = 1
-		holder.Parent = workspace
+function VfxSys.getColors(skinId, hitFx)
+	local key = tostring(hitFx or skinId or ""):lower()
+	return VfxPalette[key] or VfxPalette[tostring(skinId or ""):lower()] or { Color3.fromRGB(255, 230, 140), Color3.fromRGB(255, 140, 60) }
+end
 
-		local usedTemplate = false
-		local tplList = VfxSys.ServerVfxTemplates[skinId] or (hitFx and VfxSys.ServerVfxTemplates[tostring(hitFx):lower()])
-		if tplList and #tplList > 0 then
-			for _, tpl in ipairs(tplList) do
-				local c = tpl:Clone()
-				if c:IsA("BasePart") then
-					c.CFrame = CFrame.new(pos)
-					c.Anchored = true
-					c.CanCollide = false
-					c.Transparency = 1
-				elseif c:IsA("Model") then
-					c:PivotTo(CFrame.new(pos))
-					for _, p in ipairs(c:GetDescendants()) do
-						if p:IsA("BasePart") then
-							p.Anchored = true
-							p.CanCollide = false
-						end
-					end
-				end
-				c.Parent = holder
-				for _, desc in ipairs(c:GetDescendants()) do
-					if desc:IsA("ParticleEmitter") then
-						usedTemplate = true
-						desc.Enabled = false
-						local baseCnt = tonumber(desc:GetAttribute("EmitCount")) or 18
-						desc:Emit(isKill and baseCnt or math.max(5, math.floor(baseCnt * 0.4)))
-					elseif desc:IsA("Light") then
-						desc.Enabled = true
-					elseif desc:IsA("Sound") and desc.SoundId ~= "" then
-						desc.Volume = isKill and desc.Volume or (desc.Volume * 0.7)
-						desc:Play()
+function VfxSys.emitServerVfxBurst(pos, skinId, hitFx, isKill)
+	local holder = Instance.new("Part")
+	holder.Name = isKill and "SaimaiVerifiedKillVfx" or "SaimaiVerifiedHitVfx"
+	holder.Size = Vector3.new(0.2, 0.2, 0.2)
+	holder.CFrame = CFrame.new(pos)
+	holder.Anchored = true
+	holder.CanCollide = false
+	holder.CanTouch = false
+	holder.CanQuery = false
+	holder.Transparency = 1
+	holder.Parent = workspace
+
+	local usedTemplate = false
+	local tplList = VfxSys.ServerVfxTemplates[skinId] or (hitFx and VfxSys.ServerVfxTemplates[tostring(hitFx):lower()])
+	if tplList and #tplList > 0 then
+		for _, tpl in ipairs(tplList) do
+			local c = tpl:Clone()
+			if c:IsA("BasePart") then
+				c.CFrame = CFrame.new(pos)
+				c.Anchored = true
+				c.CanCollide = false
+				c.Transparency = 1
+			elseif c:IsA("Model") then
+				c:PivotTo(CFrame.new(pos))
+				for _, p in ipairs(c:GetDescendants()) do
+					if p:IsA("BasePart") then
+						p.Anchored = true
+						p.CanCollide = false
 					end
 				end
 			end
+			c.Parent = holder
+			for _, desc in ipairs(c:GetDescendants()) do
+				if desc:IsA("ParticleEmitter") then
+					usedTemplate = true
+					desc.Enabled = false
+					local baseCnt = tonumber(desc:GetAttribute("EmitCount")) or 18
+					desc:Emit(isKill and baseCnt or math.max(5, math.floor(baseCnt * 0.4)))
+				elseif desc:IsA("Light") then
+					desc.Enabled = true
+				elseif desc:IsA("Sound") and desc.SoundId ~= "" then
+					desc.Volume = isKill and desc.Volume or (desc.Volume * 0.7)
+					desc:Play()
+				end
+			end
 		end
-
-		local sndList = VfxSys.ServerSoundTemplates[skinId] or (hitFx and VfxSys.ServerSoundTemplates[tostring(hitFx):lower()])
-		if sndList and #sndList > 0 then
-			local chosen = sndList[math.random(1, #sndList)]:Clone()
-			chosen.Volume = isKill and chosen.Volume or (chosen.Volume * 0.7)
-			chosen.Parent = holder
-			chosen:Play()
-		end
-
-		if isKill or not usedTemplate then
-			local cols = SkinColorPalettes[skinId] or (hitFx and SkinColorPalettes[tostring(hitFx):lower()]) or { Color3.fromRGB(255, 230, 140), Color3.fromRGB(255, 140, 60) }
-			local light = Instance.new("PointLight")
-			light.Color = cols[1]
-			light.Brightness = isKill and 4.0 or 2.2
-			light.Range = isKill and 13 or 8
-			light.Parent = holder
-
-			local pe = Instance.new("ParticleEmitter")
-			pe.Texture = (Mods.HakuroConfig and Mods.HakuroConfig.Textures and Mods.HakuroConfig.Textures.Sparks) or "rbxasset://textures/particles/sparkles_main.dds"
-			pe.Color = ColorSequence.new(cols[1], cols[2])
-			pe.Size = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, isKill and 0.65 or 0.35),
-				NumberSequenceKeypoint.new(1, 0),
-			})
-			pe.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0),
-				NumberSequenceKeypoint.new(0.75, 0.35),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			pe.Lifetime = isKill and NumberRange.new(0.28, 0.62) or NumberRange.new(0.16, 0.32)
-			pe.Speed = isKill and NumberRange.new(14, 24) or NumberRange.new(8, 15)
-			pe.SpreadAngle = Vector2.new(180, 180)
-			pe.LightEmission = 1
-			pe.Rate = 0
-			pe.Parent = holder
-			pe:Emit(isKill and (usedTemplate and 8 or 16) or 8)
-		end
-
-		Svc.Debris:AddItem(holder, isKill and 1.3 or 0.65)
 	end
+
+	local sndList = VfxSys.ServerSoundTemplates[skinId] or (hitFx and VfxSys.ServerSoundTemplates[tostring(hitFx):lower()])
+	if sndList and #sndList > 0 then
+		local chosen = sndList[math.random(1, #sndList)]:Clone()
+		chosen.Volume = isKill and chosen.Volume or (chosen.Volume * 0.7)
+		chosen.Parent = holder
+		chosen:Play()
+	end
+
+	if isKill or not usedTemplate then
+		local cols = VfxSys.getColors(skinId, hitFx)
+		local light = Instance.new("PointLight")
+		light.Color = cols[1]
+		light.Brightness = isKill and 4.0 or 2.2
+		light.Range = isKill and 13 or 8
+		light.Parent = holder
+
+		local pe = Instance.new("ParticleEmitter")
+		pe.Texture = (Mods.HakuroConfig and Mods.HakuroConfig.Textures and Mods.HakuroConfig.Textures.Sparks) or "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = ColorSequence.new(cols[1], cols[2])
+		pe.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, isKill and 0.65 or 0.35),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		pe.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.75, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		pe.Lifetime = isKill and NumberRange.new(0.28, 0.62) or NumberRange.new(0.16, 0.32)
+		pe.Speed = isKill and NumberRange.new(14, 24) or NumberRange.new(8, 15)
+		pe.SpreadAngle = Vector2.new(180, 180)
+		pe.LightEmission = 1
+		pe.Rate = 0
+		pe.Parent = holder
+		pe:Emit(isKill and (usedTemplate and 8 or 16) or 8)
+	end
+
+	Svc.Debris:AddItem(holder, isKill and 1.3 or 0.65)
 end
 
 function VfxSys.triggerSwingVFX(wType)
@@ -2164,88 +2236,76 @@ function VfxSys.triggerSwingVFX(wType)
 	State.InternalVfxDepth -= 1
 end
 
-function VfxSys.playHitVFXCore(pos, wType, victimChar)
+-- router: แยก "จัดการแล้ว" ออกจาก "เรนเดอร์แล้ว"
+function Skin3D.playSkinFx(fxId, pos, isKill, victimChar)
+	local id = tostring(fxId or "")
+	if id == "" or typeof(pos) ~= "Vector3" then return false, false end
+	local low = id:lower()
+
+	if low:sub(1, 3) == "hk_" then
+		local impact = Mods.HakuroModules and Mods.HakuroModules.Impact
+		if not impact or type(impact.play) ~= "function" then return false, false end
+		local rendered = pcall(impact.play, pos, {
+			isMine = true,
+			isKill = isKill == true,
+			attacker = LocalPlayer.Character,
+		})
+		return true, rendered
+	elseif low == "xmas" then
+		local mod = Mods.RainbowUI and Mods.RainbowUI:FindFirstChild("XmasSkinFx")
+		local m = Mods.XmasSkinFx
+		if not m and mod and mod:IsA("ModuleScript") then
+			local ok, r = pcall(require, mod)
+			if ok and type(r) == "table" then Mods.XmasSkinFx = r; m = r end
+		end
+		if not m or type(m.play) ~= "function" then return false, false end
+		return true, pcall(m.play, pos, isKill == true)
+	elseif low:sub(1, 3) == "fm_" then
+		-- FivemSkinFx เรนเดอร์เฉพาะตอนตาย ตอนตีปล่อยให้ aura ทำงาน
+		if not Mods.FivemSkinFx or type(Mods.FivemSkinFx.play) ~= "function" then return false, false end
+		local rendered = false
+		if isKill == true then
+			rendered = pcall(Mods.FivemSkinFx.play, id, pos, true, true)
+		end
+		return true, rendered
+	elseif low == "firered" or low == "purple" then
+		if not Mods.SkinHitFx or type(Mods.SkinHitFx.play) ~= "function" then return false, false end
+		return true, pcall(Mods.SkinHitFx.play, id, pos, isKill == true, victimChar)
+	end
+	return false, false
+end
+
+local function applyHitVfx(pos, wType, victimChar)
 	if typeof(pos) ~= "Vector3" then return end
 	if victimChar and victimChar == LocalPlayer.Character then return end
-
 	local now = os.clock()
 	if victimChar then
 		if Cache.HitVfxCooldown[victimChar] and (now - Cache.HitVfxCooldown[victimChar]) < 0.25 then return end
 		Cache.HitVfxCooldown[victimChar] = now
 	end
-
 	wType = wType or Helper.getActiveWeaponType()
 	local skinId = State.EquippedSkins[wType]
 	if not skinId or skinId == "default" then return end
 
-	if (now - State.LastComboTime) <= 3.5 then
-		State.ComboCount += 1
-	else
-		State.ComboCount = 1
-	end
+	if (now - State.LastComboTime) <= 3.5 then State.ComboCount += 1 else State.ComboCount = 1 end
 	State.LastComboTime = now
 
 	local hitFx = Helper.getEquippedHitFx(wType)
-	local char = LocalPlayer.Character
-	local wModel = char and (char:FindFirstChild(wType == "bat" and "SaimaiBat" or "SaimaiKnife") or Helper.getHeldWeaponModel())
-	local nativePlayed = false
+	local low = tostring(hitFx or ""):lower()
 
-	State.InternalVfxDepth += 1
-
-	if Helper.isHakuroSkin(skinId, hitFx) and (now - Cache.NativeFiredStamp.impact) > 0.20 then
-		local payload = {
-			attacker = char,
-			target = victimChar,
-			victim = victimChar,
-			isMine = true,
-			isKill = false,
-			combo = State.ComboCount,
-			weapon = wModel,
-			weaponType = wType,
-			killBorder = false,
-			border = false,
-			vignette = false,
-			blur = false,
-			flash = false,
-		}
-		if Mods.HakuroModules.Impact then
-			if type(Mods.HakuroModules.Impact.play) == "function" then
-				nativePlayed = pcall(Mods.HakuroModules.Impact.play, pos, payload) or nativePlayed
-			else
-				nativePlayed = VfxSys.invokeModuleByRole(Mods.HakuroModules.Impact, { "play", "hit", "impact", "spawn", "trigger" }, pos, payload) or nativePlayed
-			end
-		end
-		if Mods.HakuroModules.Combo then
-			VfxSys.invokeModuleByRole(Mods.HakuroModules.Combo, { "play", "combo", "hit", "add", "trigger" }, pos, State.ComboCount, payload)
-		end
-		if Mods.HakuroModules.CombatAudio then
-			VfxSys.invokeModuleByRole(Mods.HakuroModules.CombatAudio, { "hit", "impact", "play" }, "hit", pos)
-		end
-	end
-
-	if hitFx and hitFx ~= "" and (now - Cache.NativeFiredStamp.skinHitFx) > 0.20 then
-		if Mods.SkinHitFx then
-			if type(Mods.SkinHitFx.playHit) == "function" then
-				nativePlayed = pcall(Mods.SkinHitFx.playHit, hitFx, pos, false, victimChar) or nativePlayed
-			elseif type(Mods.SkinHitFx.play) == "function" then
-				nativePlayed = pcall(Mods.SkinHitFx.play, hitFx, pos, false, victimChar) or nativePlayed
-			end
-		end
-		if Mods.FivemSkinFx and Helper.isFivemSkin(skinId, hitFx) then
-			if type(Mods.FivemSkinFx.play) == "function" then
-				nativePlayed = pcall(Mods.FivemSkinFx.play, hitFx, pos, false, victimChar) or nativePlayed
-			else
-				nativePlayed = VfxSys.invokeModuleByRole(Mods.FivemSkinFx, { "hit", "impact", "play", "spawn", "trigger" }, hitFx, pos, false, victimChar, wModel) or nativePlayed
-			end
-		end
-	end
-
-	State.InternalVfxDepth -= 1
-
-	if not nativePlayed then
-		VfxSys.emitServerVfxBurst(pos, skinId, hitFx, false)
+	if low:sub(1, 3) == "hk_" and Mods.SkinHitFx and type(Mods.SkinHitFx.playHit) == "function" then
+		State.InternalVfxDepth += 1
+		pcall(Mods.SkinHitFx.playHit, hitFx, pos, true, victimChar)
+		State.InternalVfxDepth -= 1
+	else
+		local handled = Skin3D.playSkinFx(hitFx, pos, false, victimChar)
+		if not handled then VfxSys.emitServerVfxBurst(pos, skinId, hitFx, false) end
 	end
 	BorderSys.clearKillScreenEffects(false)
+end
+
+function VfxSys.playHitVFXCore(pos, wType, victimChar)
+	applyHitVfx(pos, wType, victimChar)
 end
 
 function VfxSys.triggerHitVFX(pos, wType, victimChar)
@@ -2253,7 +2313,7 @@ function VfxSys.triggerHitVFX(pos, wType, victimChar)
 		local hum = victimChar and victimChar:FindFirstChildOfClass("Humanoid")
 		if not hum or hum.Health > 0 then return end
 	end
-	VfxSys.playHitVFXCore(pos, wType, victimChar)
+	applyHitVfx(pos, wType, victimChar)
 end
 
 function VfxSys.triggerKillVFX(pos, wType, victimChar)
@@ -2262,8 +2322,8 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 
 	local now = os.clock()
 	if victimChar then
-		if Cache.KillVfxCooldown[victimChar] and (now - Cache.KillVfxCooldown[victimChar]) < 2.8 then return end
 		local hum = victimChar:FindFirstChildOfClass("Humanoid")
+		if Cache.KillVfxCooldown[victimChar] and (now - Cache.KillVfxCooldown[victimChar]) < 2.8 then return end
 		if hum and Cache.KillVfxCooldown[hum] and (now - Cache.KillVfxCooldown[hum]) < 2.8 then return end
 		Cache.KillVfxCooldown[victimChar] = now
 		if hum then Cache.KillVfxCooldown[hum] = now end
@@ -2284,110 +2344,44 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 	State.LastKillVfxTime = now
 	BorderSys.clearKillScreenEffects(true)
 
+	local hitFx = Helper.getEquippedHitFx(wType)
+	local handled, rendered = false, false
+
 	if DeathHitVfxConfig.UseHitVfxOnDeath then
-		VfxSys.playHitVFXCore(pos, wType, victimChar)
+		applyHitVfx(pos, wType, victimChar)
 	end
 
 	if DeathHitVfxConfig.KeepKillFinisher or not DeathHitVfxConfig.UseHitVfxOnDeath then
-		local hitFx = Helper.getEquippedHitFx(wType)
-		local char = LocalPlayer.Character
-		local wModel = char and (char:FindFirstChild(wType == "bat" and "SaimaiBat" or "SaimaiKnife") or Helper.getHeldWeaponModel())
-		local nativeKillPlayed = false
-
 		State.InternalVfxDepth += 1
-
-		if Helper.isHakuroSkin(skinId, hitFx) then
-			if Mods.HakuroModules.Impact and (now - Cache.NativeFiredStamp.impact) > 0.2 then
-				local payload = {
-					attacker = char,
-					target = victimChar,
-					victim = victimChar,
-					isMine = true,
-					isKill = true,
-					killBorder = false,
-					showBorder = false,
-					border = false,
-					vignette = false,
-					blur = false,
-					flash = false,
-					weapon = wModel,
-					weaponType = wType,
-				}
-				if type(Mods.HakuroModules.Impact.play) == "function" then
-					nativeKillPlayed = pcall(Mods.HakuroModules.Impact.play, pos, payload) or nativeKillPlayed
-				else
-					nativeKillPlayed = VfxSys.invokeModuleByRole(Mods.HakuroModules.Impact, { "play", "hit", "impact", "spawn", "trigger" }, pos, payload) or nativeKillPlayed
-				end
-			end
-			if Mods.HakuroModules.KillAudio then
-				VfxSys.invokeModuleByRole(Mods.HakuroModules.KillAudio, { "kill", "play" }, pos)
-			end
-			if Mods.HakuroModules.CombatAudio then
-				VfxSys.invokeModuleByRole(Mods.HakuroModules.CombatAudio, { "hit", "impact", "play" }, "kill", pos)
-			end
-		end
-
-		if hitFx and hitFx ~= "" and (now - Cache.NativeFiredStamp.skinHitFx) > 0.2 then
-			if Mods.SkinHitFx and type(Mods.SkinHitFx.play) == "function" then
-				nativeKillPlayed = pcall(Mods.SkinHitFx.play, hitFx, pos, true, victimChar) or nativeKillPlayed
-			else
-				nativeKillPlayed = VfxSys.invokeModuleByRole(Mods.SkinHitFx, { "play", "kill", "finisher", "hit", "impact" }, hitFx, pos, true, victimChar, wModel) or nativeKillPlayed
-			end
-
-			if Mods.FivemSkinFx and Helper.isFivemSkin(skinId, hitFx) then
-				if type(Mods.FivemSkinFx.play) == "function" then
-					nativeKillPlayed = pcall(Mods.FivemSkinFx.play, hitFx, pos, true, victimChar) or nativeKillPlayed
-				else
-					nativeKillPlayed = VfxSys.invokeModuleByRole(Mods.FivemSkinFx, { "play", "kill", "finisher", "hit", "spawn" }, hitFx, pos, true, victimChar, wModel) or nativeKillPlayed
-				end
-			end
-		end
+		handled, rendered = Skin3D.playSkinFx(hitFx, pos, true, victimChar)
 
 		if Helper.isChainFinisherSkin(skinId, hitFx) and (now - Cache.NativeFiredStamp.finisher) > 0.2 then
 			local victimPlayer = victimChar and Svc.Players:GetPlayerFromCharacter(victimChar) or nil
+			local char = LocalPlayer.Character
 			local finData = {
-				attacker = char,
-				attackerModel = char,
-				attackerPlayer = LocalPlayer,
-				killer = char,
-				killerModel = char,
-				killerPlayer = LocalPlayer,
-				victim = victimChar,
-				victimModel = victimChar,
-				victimPlayer = victimPlayer,
-				target = victimChar,
-				targetModel = victimChar,
-				targetPlayer = victimPlayer,
-				position = pos,
-				pos = pos,
-				origin = pos,
-				cframe = CFrame.new(pos),
-				skin = skinId,
-				hitFx = hitFx,
-				killBorder = false,
-				showBorder = false,
-				border = false,
-				vignette = false,
-				blur = false,
-				flash = false,
+				attacker = char, attackerModel = char, attackerPlayer = LocalPlayer,
+				killer = char, killerModel = char, killerPlayer = LocalPlayer,
+				victim = victimChar, victimModel = victimChar, victimPlayer = victimPlayer,
+				target = victimChar, targetModel = victimChar, targetPlayer = victimPlayer,
+				position = pos, pos = pos, origin = pos, cframe = CFrame.new(pos),
+				skin = skinId, hitFx = hitFx,
+				killBorder = false, showBorder = false, border = false,
+				vignette = false, blur = false, flash = false,
 			}
 			if Mods.FinisherPlayer then
 				if type(Mods.FinisherPlayer.play) == "function" then
-					nativeKillPlayed = pcall(Mods.FinisherPlayer.play, finData) or nativeKillPlayed
+					rendered = pcall(Mods.FinisherPlayer.play, finData) or rendered
 				else
-					nativeKillPlayed = VfxSys.invokeModuleByRole(Mods.FinisherPlayer, { "play", "start", "trigger", "spawn" }, finData) or nativeKillPlayed
+					rendered = VfxSys.invokeModuleByRole(Mods.FinisherPlayer, { "play", "start", "trigger", "spawn" }, finData) or rendered
 				end
 			end
 			for _, m in ipairs(Mods.ExtraFinisherModules) do
-				nativeKillPlayed = VfxSys.invokeModuleByRole(m, { "play", "start", "trigger", "spawn" }, finData) or nativeKillPlayed
+				rendered = VfxSys.invokeModuleByRole(m, { "play", "start", "trigger", "spawn" }, finData) or rendered
 			end
 		end
-
 		State.InternalVfxDepth -= 1
 
-		if not nativeKillPlayed then
-			VfxSys.emitServerVfxBurst(pos, skinId, hitFx, true)
-		end
+		if not handled then VfxSys.emitServerVfxBurst(pos, skinId, hitFx, true) end
 	end
 
 	BorderSys.clearKillScreenEffects(true)
@@ -2397,7 +2391,7 @@ function VfxSys.triggerKillVFX(pos, wType, victimChar)
 end
 
 -- ============================================================================
--- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม + ระบบล็อกหัวตอนตี (เปิด-ปิดได้เด็ดขาด & ลื่นไม่แล็ก)
+-- 6. ระบบต่อสู้ไม้พลู & มีดปากฉลาม + ล็อกหัว
 -- ============================================================================
 local Swing = {
 	Active = false,
@@ -2808,7 +2802,6 @@ function CombatSys.onWeaponSwingStarted(wType, animName)
 	end
 end
 
--- ลูปทำงานแบบ Idle-Zero (ไม่รันคำนวณถ้าปิดฟังก์ชันหรือไม่ได้สวิง)
 Svc.RunService.RenderStepped:Connect(function()
 	if not BatCombatConfig.HeadLockOnSwing then
 		if State.HeadLockTarget then State.HeadLockTarget = nil end
@@ -2835,7 +2828,7 @@ Svc.RunService.Heartbeat:Connect(function()
 end)
 
 -- ============================================================================
--- 7. ดัก RemoteEvents + ธีมป้ายคิลเฉพาะชื่อเรา + เอฟเฟกต์สังหาร
+-- 7. ดัก RemoteEvents + KillFeed
 -- ============================================================================
 function NetSys.rewriteVfxEventArgs(...)
 	if not Helper.hasAnyCustomSkin() then return ... end
@@ -3036,28 +3029,68 @@ function NetSys.isMultiRowFeedList(container)
 	return false
 end
 
+local kfAnimToken = 0
+
+local function runKillFeedFrames(lbl, data, token)
+	if type(data) ~= "table" or type(data.image) ~= "string" or data.image == "" then return end
+	lbl.Image = data.image
+	if type(Mods.KillFeedSkins.frameRect) ~= "function" then return end
+
+	lbl.ImageRectSize = data.frameSize
+	lbl.ImageRectOffset = Vector2.zero
+
+	local frames = math.max(1, tonumber(data.frames) or 1)
+	local fps = math.max(1, tonumber(data.fps) or 12)
+	if frames <= 1 then return end
+
+	task.spawn(function()
+		local step = 0
+		while lbl.Parent and token == kfAnimToken do
+			lbl.ImageRectOffset = Mods.KillFeedSkins.frameRect(data, step)
+			step = (step + 1) % frames
+			task.wait(1 / fps)
+		end
+	end)
+end
+
 function NetSys.applySkinToKillfeedRow(item, wType, skinId)
 	if not item or not Mods.KillFeedSkins or type(Mods.KillFeedSkins.get) ~= "function" then return end
 	if not skinId or skinId == "default" then return end
+
 	local kfData = Mods.KillFeedSkins.get(wType, skinId)
 	if type(kfData) ~= "table" then return end
+
+	kfAnimToken += 1
+	local token = kfAnimToken
+
+	pcall(function()
+		if type(kfData.decorate) == "function" then
+			kfData.decorate(item)
+		end
+		if kfData.accent then
+			for _, d in ipairs(item:GetDescendants()) do
+				if d:IsA("TextLabel") then
+					d.TextColor3 = kfData.accent
+				elseif d:IsA("UIStroke") and kfData.glow then
+					d.Color = kfData.glow
+				end
+			end
+		end
+	end)
+
+	local icon = kfData.icon
+	local banner = kfData.banner
 
 	pcall(function()
 		for _, desc in ipairs(item:GetDescendants()) do
 			if desc:IsA("ImageLabel") then
 				local low = desc.Name:lower()
-				if low:find("icon") or low:find("weapon") or (desc.AbsoluteSize.X > 0 and math.abs(desc.AbsoluteSize.X - desc.AbsoluteSize.Y) <= 6 and desc.AbsoluteSize.X <= 42) then
-					if kfData.icon then
-						desc.Image = kfData.icon
-						if kfData.iconRectSize then desc.ImageRectSize = kfData.iconRectSize end
-						if kfData.iconRectOffset then desc.ImageRectOffset = kfData.iconRectOffset end
-					end
-				elseif low:find("banner") or low:find("bg") or desc.AbsoluteSize.X > 90 then
-					if kfData.banner then
-						desc.Image = kfData.banner
-						if kfData.bannerRectSize then desc.ImageRectSize = kfData.bannerRectSize end
-						if kfData.bannerRectOffset then desc.ImageRectOffset = kfData.bannerRectOffset end
-					end
+				local isIcon = low:find("icon") or low:find("weapon")
+					or (desc.AbsoluteSize.X > 0 and math.abs(desc.AbsoluteSize.X - desc.AbsoluteSize.Y) <= 6 and desc.AbsoluteSize.X <= 42)
+				if isIcon then
+					runKillFeedFrames(desc, icon, token)
+				else
+					runKillFeedFrames(desc, banner, token)
 				end
 			end
 		end
@@ -3346,7 +3379,7 @@ end
 Svc.Players.PlayerAdded:Connect(NetSys.hookPlayerCharacter)
 
 -- ============================================================================
--- 8. Fast-Exit __namecall Hook (ไม่แตะแพ็กเก็ตหากปิดฟังก์ชันอยู่)
+-- 8. Fast-Exit __namecall Hook
 -- ============================================================================
 do
 	local TargetAttributeKeys = {
@@ -3736,7 +3769,7 @@ do
 end
 
 -- ============================================================================
--- 9. สแกนรวมรอบเดียว (Model 3D + VFX + Remote) แบบไม่ทำให้เครื่องค้าง
+-- 9. สแกนรวมรอบเดียว
 -- ============================================================================
 task.spawn(function()
 	local count = 0
@@ -3832,6 +3865,9 @@ function Skin3D.getOrBuildSkinModel(wType, skinId)
 	local colorMap = spec.ColorMap or spec.TextureID or (meshDataEntry and (meshDataEntry.ColorMap or meshDataEntry.TextureID))
 	local baseSize = spec.BaseSize or (meshDataEntry and meshDataEntry.BaseSize)
 
+	local realMeshName = SkinMeshNames[wType] and SkinMeshNames[wType][skinId]
+	if not tplName and realMeshName then tplName = realMeshName end
+
 	if tplName and tplName ~= "" then
 		local modelsFolder = Mods.SaimaiWeaponModels or Svc.ReplicatedStorage:FindFirstChild("SaimaiWeaponModels")
 		local tpl = (modelsFolder and modelsFolder:FindFirstChild(tplName))
@@ -3891,7 +3927,7 @@ function Skin3D.getOrBuildSkinModel(wType, skinId)
 end
 
 -- ============================================================================
--- 10. ติดตั้ง Attachment + สวมโมเดล + ซิงก์ออร่า
+-- 10. ติดตั้ง Attachment + สวมโมเดล + ชื่อพาร์ทที่เกมยอมรับ
 -- ============================================================================
 function Skin3D.clampSize(vec)
 	return Vector3.new(math.min(vec.X, 9.5), math.min(vec.Y, 9.5), math.min(vec.Z, 9.5))
@@ -3952,6 +3988,28 @@ function Skin3D.hideDefaultWeaponParts(weaponModel)
 					desc.LocalTransparencyModifier = 1
 				end
 			end
+		end
+	end
+end
+
+function Skin3D.restoreDefaultWeaponParts(weaponModel)
+	for _, desc in ipairs(weaponModel:GetDescendants()) do
+		if not Cache.CustomInstances[desc] and desc:IsA("BasePart") then
+			if desc.Name == "VisualMesh" or desc.Name == "ClientVisualMesh" then
+				desc.Transparency = 0
+			else
+				desc.Transparency = Cache.OriginalPartTrans[desc] or 0
+			end
+			desc.LocalTransparencyModifier = 0
+		end
+	end
+end
+
+function Skin3D.renameSkinParts(weaponModel)
+	if not weaponModel then return end
+	for _, p in ipairs(weaponModel:GetChildren()) do
+		if Cache.CustomInstances[p] and p:IsA("BasePart") and p.Name == "MeshPart" then
+			p.Name = "SkinPart"
 		end
 	end
 end
@@ -4082,25 +4140,27 @@ function Skin3D.applySkinToWeapon(weaponModel)
 	end
 
 	if skinId == "default" then
+		Skin3D.restoreDefaultWeaponParts(weaponModel)
 		for _, desc in ipairs(weaponModel:GetDescendants()) do
-			if not Cache.CustomInstances[desc] then
-				if desc:IsA("Light") then
-					desc.Enabled = true
-				elseif desc:IsA("BasePart") then
-					if desc.Name == "VisualMesh" or desc.Name == "ClientVisualMesh" then
-						desc.Transparency = Cache.OriginalPartTrans[desc] or 0
-						desc.LocalTransparencyModifier = 0
-					end
-				end
+			if not Cache.CustomInstances[desc] and desc:IsA("Light") then
+				desc.Enabled = true
 			end
 		end
 		Skin3D.syncAllWeaponVFX(weaponModel, wType, "default")
 		return
 	end
 
+	if FxOnlySkins[skinId] then
+		Skin3D.restoreDefaultWeaponParts(weaponModel)
+		Skin3D.syncAllWeaponVFX(weaponModel, wType, skinId)
+		if not State.InConjure then Skin3D.renameSkinParts(weaponModel) end
+		return
+	end
+
 	local skinTemplate = Skin3D.getOrBuildSkinModel(wType, skinId)
 	if not skinTemplate or not anchor or not anchor:IsA("BasePart") then
 		Skin3D.syncAllWeaponVFX(weaponModel, wType, skinId)
+		if not State.InConjure then Skin3D.renameSkinParts(weaponModel) end
 		return
 	end
 
@@ -4123,6 +4183,7 @@ function Skin3D.applySkinToWeapon(weaponModel)
 	if #parts == 0 then
 		clone:Destroy()
 		Skin3D.syncAllWeaponVFX(weaponModel, wType, skinId)
+		if not State.InConjure then Skin3D.renameSkinParts(weaponModel) end
 		return
 	end
 
@@ -4185,24 +4246,14 @@ function Skin3D.applySkinToWeapon(weaponModel)
 
 	clone:Destroy()
 	Skin3D.syncAllWeaponVFX(weaponModel, wType, skinId)
+	if not State.InConjure then Skin3D.renameSkinParts(weaponModel) end
 end
 
 -- ============================================================================
--- 10.5 ระบบเสกสกิน (Conjure) — บังคับสกิน + เอฟเฟกต์ครบทุกจุด
+-- 10.5 ระบบเสกสกิน (Conjure)
 -- ============================================================================
-local ConjurePalette = {
-	firered = { Color3.fromRGB(255, 65, 25), Color3.fromRGB(255, 210, 60) },
-	purple = { Color3.fromRGB(170, 60, 255), Color3.fromRGB(235, 160, 255) },
-	y2k = { Color3.fromRGB(255, 100, 205), Color3.fromRGB(115, 225, 255) },
-	chicken = { Color3.fromRGB(255, 215, 50), Color3.fromRGB(255, 140, 25) },
-	stlsaimai = { Color3.fromRGB(110, 240, 255), Color3.fromRGB(255, 120, 225) },
-	shadowchain = { Color3.fromRGB(235, 35, 55), Color3.fromRGB(145, 25, 45) },
-	hakuro = { Color3.fromRGB(240, 245, 255), Color3.fromRGB(185, 165, 255) },
-	default = { Color3.fromRGB(255, 235, 160), Color3.fromRGB(255, 150, 70) },
-}
-
 function Skin3D.getConjureColors(skinId)
-	return ConjurePalette[tostring(skinId or ""):lower()] or ConjurePalette.default
+	return VfxSys.getColors(skinId, nil)
 end
 
 function Skin3D.buildFallback(anchor, wType, skinId)
@@ -4210,7 +4261,7 @@ function Skin3D.buildFallback(anchor, wType, skinId)
 	local cols = Skin3D.getConjureColors(skinId)
 	local isKnife = (wType == "knife")
 	local part = Instance.new("Part")
-	part.Name = "MeshPart"
+	part.Name = "SkinPart"
 	part.Size = isKnife and Vector3.new(0.16, 1.7, 0.55) or Vector3.new(0.32, 3.1, 0.55)
 	part.Material = Enum.Material.Neon
 	part.Color = cols[1]
@@ -4335,40 +4386,33 @@ function Skin3D.pushAttributes(wType, skinId)
 			model:SetAttribute("EquippedSkin", skinId)
 			model:SetAttribute("SaimaiSkin", skinId)
 			model:SetAttribute("HitFx", Helper.getEquippedHitFx(wType) or "")
+			model:SetAttribute("SkinHitFx", Helper.getEquippedHitFx(wType) or "")
 		end)
 	end
 end
 
 function Skin3D.getSkinRemotes()
-	if Skin3D.SkinRemotes then return Skin3D.SkinRemotes end
-	local list = {}
-	local ok, descs = pcall(function() return Svc.ReplicatedStorage:GetDescendants() end)
-	if ok and type(descs) == "table" then
-		for _, obj in ipairs(descs) do
-			if obj:IsA("RemoteEvent") then
-				local low = obj.Name:lower()
-				if (low:find("skin") or low:find("equip")) and not low:find("guard") and not low:find("anti") then
-					table.insert(list, obj)
-				end
-			end
-		end
-	end
-	Skin3D.SkinRemotes = list
-	return list
+	local rr = Svc.ReplicatedStorage:FindFirstChild("RainbowRemotes")
+	local s = rr and rr:FindFirstChild("SetWeaponSkin")
+	if s and s:IsA("RemoteEvent") then return { s } end
+	return Skin3D.SkinRemotes or {}
 end
 
 function Skin3D.pushEquipToServer(wType, skinId)
-	local remotes = Skin3D.getSkinRemotes()
-	if #remotes == 0 then return end
-	State.InternalVfxDepth += 1
-	for _, rem in ipairs(remotes) do
-		if rem and rem.Parent then
-			pcall(rem.FireServer, rem, wType, skinId)
-			pcall(rem.FireServer, rem, skinId, wType)
-			pcall(rem.FireServer, rem, "equip", wType, skinId)
-		end
+	local owned = SkinReg.AllOwnedStrByWeapon[wType]
+	if owned and not owned:find(skinId, 1, true) then
+		owned = owned .. "," .. skinId
+		SkinReg.AllOwnedStrByWeapon[wType] = owned
 	end
-	State.InternalVfxDepth -= 1
+	pcall(function()
+		LocalPlayer:SetAttribute("SaimaiOwnedSkins_" .. wType, owned or skinId)
+		LocalPlayer:SetAttribute("SaimaiSkin_" .. wType, skinId)
+	end)
+
+	local rem = select(1, Skin3D.getSkinRemotes())
+	if rem and rem.Parent then
+		pcall(rem.FireServer, rem, wType, skinId)
+	end
 end
 
 function Skin3D.tagWeapon(weaponModel, skinId)
@@ -4402,6 +4446,7 @@ function Skin3D.hookModules(weaponModel, wType, skinId)
 
 	if Mods.FivemSkinFx then
 		pcall(function()
+			weaponModel:SetAttribute("SkinHitFx", hitFx or skinId)
 			if type(Mods.FivemSkinFx.trackAura) == "function" then
 				Skin3D.clearCachedEntry(Mods.FivemSkinFx.trackAura, weaponModel)
 				Mods.FivemSkinFx.trackAura(weaponModel)
@@ -4446,21 +4491,26 @@ function Skin3D.conjure(wType, skinId, weaponModel)
 
 	if model then
 		Skin3D.tagWeapon(model, skinId)
+
+		State.InConjure = true
 		Skin3D.applySkinToWeapon(model)
+		State.InConjure = false
+		Skin3D.renameSkinParts(model)
 
-		local hasMesh = false
-		for _, p in ipairs(model:GetChildren()) do
-			if Cache.CustomInstances[p] and p:IsA("BasePart") and p.Name == "MeshPart" then
-				hasMesh = true
-				break
+		if not FxOnlySkins[skinId] then
+			local hasMesh = false
+			for _, p in ipairs(model:GetChildren()) do
+				if Cache.CustomInstances[p] and p:IsA("BasePart") then
+					hasMesh = true
+					break
+				end
 			end
-		end
-
-		if not hasMesh then
-			local anchor = model:FindFirstChild("MeshAnchor")
-				or model:FindFirstChild("Handle")
-				or model:FindFirstChildWhichIsA("BasePart")
-			Skin3D.buildFallback(anchor, wType, skinId)
+			if not hasMesh then
+				local anchor = model:FindFirstChild("MeshAnchor")
+					or model:FindFirstChild("Handle")
+					or model:FindFirstChildWhichIsA("BasePart")
+				Skin3D.buildFallback(anchor, wType, skinId)
+			end
 		end
 
 		Skin3D.enableAllEffects(model)
@@ -4519,8 +4569,31 @@ function Skin3D.refreshCharacterWeapons()
 	end
 end
 
+-- guard กัน ClientGuard เขียนทับ attribute สกิน
+do
+	local function guardAttr(attrName)
+		LocalPlayer:GetAttributeChangedSignal(attrName):Connect(function()
+			local want
+			local skinW = attrName:match("^SaimaiSkin_(.+)$")
+			local ownedW = attrName:match("^SaimaiOwnedSkins_(.+)$")
+			if skinW then
+				want = State.EquippedSkins[skinW]
+			elseif ownedW then
+				want = SkinReg.AllOwnedStrByWeapon[ownedW]
+			end
+			if want and LocalPlayer:GetAttribute(attrName) ~= want then
+				LocalPlayer:SetAttribute(attrName, want)
+			end
+		end)
+	end
+	for _, wType in ipairs({ "bat", "knife" }) do
+		guardAttr("SaimaiSkin_" .. wType)
+		guardAttr("SaimaiOwnedSkins_" .. wType)
+	end
+end
+
 -- ============================================================================
--- 11. ปลดล็อกหน้า F5 + KillFeedSkins + เชื่อมต่ออาวุธ
+-- 11. ปลดล็อกหน้า F5 + KillFeedSkins hooks
 -- ============================================================================
 if Mods.SkinData then
 	local origIsOwned = Mods.SkinData.isSkinOwned
@@ -4548,6 +4621,7 @@ if Mods.SkinData then
 		if player == LocalPlayer then
 			State.EquippedSkins[weaponId] = skinId
 			Skin3D.refreshCharacterWeapons()
+			Skin3D.pushEquipToServer(weaponId, skinId)
 			if State.updateUIState then State.updateUIState() end
 			task.defer(function() pcall(function() Svc.GuiService.SelectedObject = nil end) end)
 			return true
@@ -4693,7 +4767,7 @@ function Skin3D.watchWeaponInstance(weaponModel)
 			if State.EquippedSkins[wType] == "default" then return end
 			Skin3D.hideDefaultWeaponParts(weaponModel)
 			for _, p in ipairs(weaponModel:GetChildren()) do
-				if Cache.CustomInstances[p] and p:IsA("BasePart") and p.Name == "MeshPart" and p.Transparency < 1 then
+				if Cache.CustomInstances[p] and p:IsA("BasePart") and (p.Name == "MeshPart" or p.Name == "SkinPart") and p.Transparency < 1 then
 					p.Transparency = 0
 					p.LocalTransparencyModifier = 0
 				end
@@ -4785,7 +4859,7 @@ function Skin3D.runVfxTest()
 end
 
 -- ============================================================================
--- 12. คีย์ลัดควบคุมทั้งหมด (เปิด-ปิดได้ทันที 100%)
+-- 12. คีย์ลัด
 -- ============================================================================
 Svc.UserInputService.InputBegan:Connect(function(input, gp)
 	if input.KeyCode == Enum.KeyCode.F5 then
@@ -5560,7 +5634,7 @@ do
 end
 
 -- ============================================================================
--- 14. สร้างหน้าต่างเมนู STAR HUB UI (เริ่มต้นเป็น ปิด ทั้งหมด)
+-- 14. สร้างหน้าต่างเมนู STAR HUB UI
 -- ============================================================================
 local function buildStarHubUI()
 	local Main = StarUi:create("STAR HUB", "Powered by\nStarHub")
@@ -5723,7 +5797,6 @@ local function buildStarHubUI()
 		if State.updateUIState then State.updateUIState() end
 	end)
 
-	-- ===== แท็บเสกสกิน =====
 	local ConjureMenu = Main:Menu("เสกสกิน")
 	local ConjureLeft = ConjureMenu:Page()
 	local ConjureRight = ConjureMenu:Page()
