@@ -196,7 +196,8 @@ end
 -- 0. ตั้งค่าโหมดต่อสู้ (เริ่มต้นเป็น ปิด ทั้งหมด เพื่อให้ผู้ใช้กดเปิดเอง)
 -- ============================================================================
 local BatCombatConfig = {
-	HitboxMultiplier = 1.0, -- เริ่มต้นระยะปกติ (ปิดการขยาย)
+	HitboxMultiplier = 1.0, -- ตัวคูณระยะไม้/มีด (ปรับได้ 1-100)
+	BatBurstHits = 10, -- ★ ค่าไม้: จำนวนครั้งที่ลั่นต่อการตี 1 ครั้ง (ปรับได้ 1-100)
 	Crit100InstantKill = false, -- เริ่มต้น: ปิด
 	MultiTargetCleave = false, -- เริ่มต้น: ปิด
 	ServerHitInject = false, -- เริ่มต้น: ปิด
@@ -210,7 +211,7 @@ local BatCombatConfig = {
 
 	DamageMode = "native",
 	KnifeBurstHits = 3,
-	BatBurstHits = 3,
+	BatBurstHits = 10,
 	KnifeReachBase = 9.2,
 	BatReachBase = 10.5,
 	MaxTargetsPerSwing = 6,
@@ -258,6 +259,7 @@ local State = {
 	OrderIdx = { bat = 1, knife = 1 },
 	HitboxSteps = { 1.0, 2.0, 2.65, 3.3 },
 	HitboxStepIdx = 1, -- เริ่มต้นที่ x1.0 (ปิดการขยาย)
+	HitboxSaved = 100, -- ★ ค่าระยะไม้ที่ผู้ใช้ลากล่าสุด (F3 เปิด/ปิดจะสลับกับค่านี้)
 	CapturedCombatRemote = Svc.ReplicatedStorage:FindFirstChild("CombatRemote"),
 	CapturedCombatTemplate = nil,
 	CapturedCombatArgCount = 0,
@@ -2580,6 +2582,12 @@ function CombatSys.buildInjectedArg(tplVal, targetChar, targetPlayer, targetHead
 	return tplVal
 end
 
+function CombatSys.burstInterval(count)
+	local n = math.max(count or 1, 1)
+	if n <= 10 then return 0.03 end
+	return math.max(0.008, 1.2 / n)
+end
+
 function CombatSys.injectServerKillPacket(targetChar, limb, hits)
 	if not BatCombatConfig.ServerHitInject or not BatCombatConfig.Crit100InstantKill then return false end
 	local rem = State.CapturedCombatRemote or Svc.ReplicatedStorage:FindFirstChild("CombatRemote")
@@ -2601,13 +2609,14 @@ function CombatSys.injectServerKillPacket(targetChar, limb, hits)
 		args[i] = CombatSys.buildInjectedArg(State.CapturedCombatTemplate[i], targetChar, plr, headPart, chosenLimb.Position, chosenLimb)
 	end
 
-	local count = math.clamp(hits or BatCombatConfig.CritBurstHits or 3, 1, 5)
+	local count = math.clamp(hits or BatCombatConfig.BatBurstHits or BatCombatConfig.CritBurstHits or 3, 1, 100)
+	local burstDelay = CombatSys.burstInterval(count)
 	if rem:IsA("RemoteEvent") then
 		pcall(rem.FireServer, rem, table.unpack(args, 1, n))
 		if count > 1 then
 			task.spawn(function()
 				for i = 2, count do
-					task.wait(0.03)
+					task.wait(burstDelay)
 					if not BatCombatConfig.ServerHitInject or not BatCombatConfig.Crit100InstantKill then break end
 					if hum.Health <= 0 or not rem.Parent then break end
 					pcall(rem.FireServer, rem, table.unpack(args, 1, n))
@@ -2624,7 +2633,7 @@ function CombatSys.deliverHit(targetChar, limb)
 	if not BatCombatConfig.Crit100InstantKill then return end
 	if Swing.Sent[targetChar] then return end
 
-	local hits = math.max(1, BatCombatConfig.CritBurstHits or ((Swing.WeaponType == "knife") and BatCombatConfig.KnifeBurstHits or BatCombatConfig.BatBurstHits))
+	local hits = math.max(1, BatCombatConfig.BatBurstHits or BatCombatConfig.CritBurstHits or 3)
 
 	if BatCombatConfig.ServerHitInject and not Swing.NativeHit[targetChar] then
 		local injected = CombatSys.injectServerKillPacket(targetChar, limb, hits)
@@ -3544,14 +3553,15 @@ do
 										if BatCombatConfig.Crit100InstantKill and BatCombatConfig.ServerHitInject then
 											local hum = targetChar:FindFirstChildOfClass("Humanoid")
 											local now = os.clock()
-											local burstCount = math.clamp(math.floor((BatCombatConfig.CritBurstHits or 3) + 0.5), 1, 5)
+											local burstCount = math.clamp(math.floor((BatCombatConfig.BatBurstHits or BatCombatConfig.CritBurstHits or 3) + 0.5), 1, 100)
+											local burstDelay = CombatSys.burstInterval(burstCount)
 
 											if method == "FireServer" and hum and hum.Health > 0 and burstCount > 1 and (not Cache.RemoteBurstCooldown[targetChar] or (now - Cache.RemoteBurstCooldown[targetChar]) >= 0.16) then
 												Cache.RemoteBurstCooldown[targetChar] = now
 												local extraHits = burstCount - 1
 												task.spawn(function()
 													for j = 1, extraHits do
-														task.wait(0.03)
+														task.wait(burstDelay)
 														if not BatCombatConfig.Crit100InstantKill or not BatCombatConfig.ServerHitInject then break end
 														if not hum or hum.Health <= 0 or not self or not self.Parent then break end
 														pcall(oldNamecall, self, table.unpack(args, 1, n))
@@ -3904,7 +3914,7 @@ do
 			or DefaultFrames.bat
 		if type(frames) ~= "table" then return end
 
-		local reachBoost = math.max(1.0, hitboxReachMult or 1.0)
+		local reachBoost = math.clamp(hitboxReachMult or 1.0, 1.0, 6.0)
 		local mult = (scale or 1) * (flipped and -1 or 1)
 		for attName, pos in pairs(frames) do
 			if typeof(pos) == "Vector3" then
@@ -4459,8 +4469,12 @@ Svc.UserInputService.InputBegan:Connect(function(input, gp)
 		if State.updateUIState then State.updateUIState() end
 		Helper.notify("ล็อกหัวตอนตี [F2]", BatCombatConfig.HeadLockOnSwing and "เปิด" or "ปิด")
 	elseif input.KeyCode == Enum.KeyCode.F3 then
-		State.HitboxStepIdx = (State.HitboxStepIdx % #State.HitboxSteps) + 1
-		BatCombatConfig.HitboxMultiplier = State.HitboxSteps[State.HitboxStepIdx]
+		if BatCombatConfig.HitboxMultiplier > 1.0 then
+			State.HitboxSaved = BatCombatConfig.HitboxMultiplier
+			BatCombatConfig.HitboxMultiplier = 1.0
+		else
+			BatCombatConfig.HitboxMultiplier = State.HitboxSaved or 100
+		end
 		Skin3D.refreshCharacterWeapons()
 		if State.updateUIState then State.updateUIState() end
 		Helper.notify("Hitbox ไม้พลู & ปากฉลาม [F3]", BatCombatConfig.HitboxMultiplier <= 1.0 and "ปิด (x1.0 ปกติ)" or ("เปิด (x" .. tostring(BatCombatConfig.HitboxMultiplier) .. ")"))
@@ -5242,8 +5256,15 @@ local function buildStarHubUI()
 		if State.updateUIState then State.updateUIState() end
 	end)
 
-	local critBurstSlider = CombatLeft:Slider("ชุดฉีดดาเมจต่อเป้า (1 - 5)", 1, 5, BatCombatConfig.CritBurstHits, function(val)
+	local critBurstSlider = CombatLeft:Slider("ค่าไม้ลั่นต่อตี (1 - 100)", 1, 100, BatCombatConfig.BatBurstHits, function(val)
+		BatCombatConfig.BatBurstHits = val
 		BatCombatConfig.CritBurstHits = val
+	end)
+
+	local batPowerSlider = CombatLeft:Slider("ระยะไม้ / Hitbox (x1 - x100)", 1, 100, math.floor(BatCombatConfig.HitboxMultiplier + 0.5), function(val)
+		BatCombatConfig.HitboxMultiplier = val * 1.0
+		State.HitboxSaved = val
+		Skin3D.refreshCharacterWeapons()
 	end)
 
 	local headLockRangeSlider = CombatLeft:Slider("ระยะล็อกหัวตอนตี (Studs)", 8, 30, BatCombatConfig.HeadLockRange, function(val)
@@ -5258,8 +5279,12 @@ local function buildStarHubUI()
 
 	CombatRight:Label("ระยะปะทะและโหมดฉีด")
 	local hitboxBtn = CombatRight:Button("Hitbox อาวุธ: ปิด (x1.0) [F3]", function()
-		State.HitboxStepIdx = (State.HitboxStepIdx % #State.HitboxSteps) + 1
-		BatCombatConfig.HitboxMultiplier = State.HitboxSteps[State.HitboxStepIdx]
+		if BatCombatConfig.HitboxMultiplier > 1.0 then
+			State.HitboxSaved = BatCombatConfig.HitboxMultiplier
+			BatCombatConfig.HitboxMultiplier = 1.0
+		else
+			BatCombatConfig.HitboxMultiplier = State.HitboxSaved or 100
+		end
 		Skin3D.refreshCharacterWeapons()
 		if State.updateUIState then State.updateUIState() end
 	end)
@@ -5277,11 +5302,13 @@ local function buildStarHubUI()
 		BatCombatConfig.ForceHeadshot = true
 		BatCombatConfig.ServerHitInject = true
 		BatCombatConfig.DamageMode = "remote"
-		State.HitboxStepIdx = 3
-		BatCombatConfig.HitboxMultiplier = State.HitboxSteps[3]
+		State.HitboxSaved = State.HitboxSaved or 100
+		BatCombatConfig.HitboxMultiplier = State.HitboxSaved
+		BatCombatConfig.BatBurstHits = 100
+		BatCombatConfig.CritBurstHits = 100
 		Skin3D.refreshCharacterWeapons()
 		if State.updateUIState then State.updateUIState() end
-		Helper.notify("STAR HUB", "เปิดระบบต่อสู้ + ล็อกหัว + Hitbox x2.65 แล้ว")
+		Helper.notify("STAR HUB", "เปิดระบบต่อสู้ + ล็อกหัว + ค่าไม้/Hitbox ตามที่ตั้งไว้")
 	end)
 
 	CombatRight:Button("ปิดระบบต่อสู้ทั้งหมด (Reset OFF)", function()
@@ -5295,6 +5322,7 @@ local function buildStarHubUI()
 		CombatSys.endSwing()
 		State.HitboxStepIdx = 1
 		BatCombatConfig.HitboxMultiplier = 1.0
+		BatCombatConfig.CritBurstHits = nil
 		Skin3D.refreshCharacterWeapons()
 		if State.updateUIState then State.updateUIState() end
 		Helper.notify("STAR HUB", "ปิดระบบต่อสู้ทั้งหมดเรียบร้อย")
@@ -5456,7 +5484,8 @@ local function buildStarHubUI()
 			cleaveToggle.Set(BatCombatConfig.MultiTargetCleave, true)
 			forceHeadToggle.Set(BatCombatConfig.ForceHeadshot, true)
 			serverInjectToggle.Set(BatCombatConfig.ServerHitInject, true)
-			critBurstSlider.Set(BatCombatConfig.CritBurstHits, true)
+			critBurstSlider.Set(BatCombatConfig.BatBurstHits, true)
+			batPowerSlider.Set(math.floor(BatCombatConfig.HitboxMultiplier + 0.5), true)
 			headLockRangeSlider.Set(BatCombatConfig.HeadLockRange, true)
 			quickTakedownToggle.Set(KnifeTakedownConfig.Enabled, true)
 
